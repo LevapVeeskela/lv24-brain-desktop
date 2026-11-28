@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { ideaCreateBody } from "@/entities/ideas/api/ideasApi";
 import type { IdeaCreateInput } from "@/entities/ideas";
@@ -7,6 +8,7 @@ import {
   CAPTURE_TITLE_MAX,
   CaptureStore,
   createCaptureApi,
+  postCapturedIdea,
   type CaptureApi,
 } from "../index";
 import { CapturePage } from "./CapturePage";
@@ -87,6 +89,29 @@ describe("CapturePage keyboard", () => {
     expect(invoke).toHaveBeenCalledWith("capture_window_hide");
   });
 
+  it("any 2xx counts as saved even when the body does not parse (no duplicate on retry)", async () => {
+    const post = vi.fn(async (body: unknown) => {
+      void body;
+      return { data: { idea: { nonsense: true } }, response: new Response(null, { status: 201 }) };
+    });
+    await expect(
+      postCapturedIdea({ title: "Pay rent", parseDue: true, source: { type: "desktop" } }, post),
+    ).resolves.toBeUndefined();
+    expect(post.mock.calls[0][0]).toMatchObject({
+      title: "Pay rent",
+      parse_due: true,
+      source: { type: "desktop" },
+    });
+
+    const failing = vi.fn(async () => ({
+      error: { error: { code: "unavailable", message: "engine down" } },
+      response: new Response(null, { status: 503 }),
+    }));
+    await expect(
+      postCapturedIdea({ title: "x", parseDue: true, source: { type: "desktop" } }, failing),
+    ).rejects.toThrow("engine down");
+  });
+
   it("Esc hides and discards the draft", async () => {
     const { store, api } = harness();
     store.setText("half a thought");
@@ -165,6 +190,13 @@ describe("CapturePage keyboard", () => {
 });
 
 describe("CapturePage render", () => {
+  it("the error state has a visible --danger border", () => {
+    const css = readFileSync(new URL("./capture.css", import.meta.url), "utf8");
+    const rule = /\.capture-page\.capture-page--error\s*\{([^}]*)\}/.exec(css);
+    expect(rule?.[1]).toMatch(/border-color:\s*var\(--danger\)/);
+    expect(rule?.[1]).toMatch(/box-shadow:\s*inset 0 0 0 1px var\(--danger\)/);
+  });
+
   it.each([
     ["en", "Capture an idea"],
     ["ru", "Запишите идею"],

@@ -13,6 +13,7 @@
 
 use std::str::FromStr;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -22,7 +23,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::error::{AppError, AppResult};
-use crate::settings::{CaptureSettings, SettingsStore};
+use crate::settings::{CaptureSettings, SettingsStore, DEFAULT_CAPTURE_SHORTCUT};
 use crate::windows::CAPTURE_WINDOW;
 
 /// Hash route of the capture shell in the same bundle as the main window.
@@ -111,8 +112,15 @@ pub struct Applied {
 }
 
 /// The registered shortcut plus the last startup error.
+///
+/// Lock order: `apply_lock` serializes Settings changes and is held across
+/// registrar calls; `inner` is only ever held briefly and never across a
+/// registrar call. Plugin 2.4.1 blocks `register`/`unregister` until the main
+/// thread answers, and the main thread's hotkey handler reads `inner` through
+/// [`CaptureHotkey::is_active`], so holding `inner` there would deadlock.
 #[derive(Default)]
 pub struct CaptureHotkey {
+    apply_lock: Mutex<()>,
     inner: Mutex<HotkeyInner>,
 }
 
@@ -120,6 +128,9 @@ pub struct CaptureHotkey {
 struct HotkeyInner {
     active: Option<Shortcut>,
     last_error: Option<CaptureError>,
+    /// The last accelerator that parsed; kept when the hotkey is turned off
+    /// while the Settings field holds a rejected value.
+    last_valid: Option<String>,
 }
 
 impl CaptureHotkey {
@@ -131,6 +142,9 @@ impl CaptureHotkey {
         registrar: &impl ShortcutRegistrar,
         saved: &CaptureSettings,
     ) -> Option<CaptureSettings> {
+        if parse_shortcut(&saved.shortcut).is_ok() {
+            self.inner.lock().unwrap().last_valid = Some(saved.shortcut.trim().to_string());
+        }
         if !saved.enabled {
             return None;
         }
@@ -155,53 +169,90 @@ impl CaptureHotkey {
     }
 
     /// Validates the request, unregisters the old shortcut and registers the
-    /// new one. An invalid accelerator changes nothing (`Err`); a refused
-    /// registration leaves the hotkey off (`Applied::error = Conflict`).
+    /// new one. An invalid accelerator changes nothing (`Err`) unless the
+    /// request turns the hotkey off: that always unregisters and keeps the
+    /// last valid accelerator. A refused registration leaves the hotkey off
+    /// (`Applied::error = Conflict`).
     pub fn apply(
         &self,
         registrar: &impl ShortcutRegistrar,
         request: &CaptureRequest,
     ) -> Result<Applied, CaptureError> {
+        let _serial = self.apply_lock.lock().unwrap();
+        if !request.enabled {
+            return Ok(self.disable(registrar, request));
+        }
         let shortcut = parse_shortcut(&request.shortcut)?;
         let text = request.shortcut.trim().to_string();
-        let mut inner = self.inner.lock().unwrap();
-        inner.last_error = None;
-        if !request.enabled {
-            if let Some(old) = inner.active.take() {
-                registrar.unregister(old);
-            }
-            return Ok(Applied {
-                settings: CaptureSettings {
-                    enabled: false,
-                    shortcut: text,
-                },
-                error: None,
-            });
-        }
-        if inner.active != Some(shortcut) {
-            if let Some(old) = inner.active.take() {
-                registrar.unregister(old);
-            }
-            if let Err(err) = registrar.register(shortcut) {
-                log::warn!("cannot register the quick-capture shortcut: {err}");
-                inner.last_error = Some(CaptureError::Conflict);
-                return Ok(Applied {
-                    settings: CaptureSettings {
-                        enabled: false,
-                        shortcut: text,
-                    },
-                    error: Some(CaptureError::Conflict),
-                });
-            }
-            inner.active = Some(shortcut);
-        }
-        Ok(Applied {
+        let enabled = |text: String| Applied {
             settings: CaptureSettings {
                 enabled: true,
                 shortcut: text,
             },
             error: None,
-        })
+        };
+        let previous = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.last_error = None;
+            inner.last_valid = Some(text.clone());
+            if inner.active == Some(shortcut) {
+                return Ok(enabled(text));
+            }
+            // The old shortcut stops counting before it is unregistered, so a
+            // press racing this change is ignored instead of blocking.
+            inner.active.take()
+        };
+        if let Some(old) = previous {
+            registrar.unregister(old);
+        }
+        let registered = registrar.register(shortcut);
+        let mut inner = self.inner.lock().unwrap();
+        match registered {
+            Ok(()) => {
+                inner.active = Some(shortcut);
+                Ok(enabled(text))
+            }
+            Err(err) => {
+                log::warn!("cannot register the quick-capture shortcut: {err}");
+                inner.last_error = Some(CaptureError::Conflict);
+                Ok(Applied {
+                    settings: CaptureSettings {
+                        enabled: false,
+                        shortcut: text,
+                    },
+                    error: Some(CaptureError::Conflict),
+                })
+            }
+        }
+    }
+
+    /// Turning the hotkey off never requires a valid accelerator.
+    fn disable(&self, registrar: &impl ShortcutRegistrar, request: &CaptureRequest) -> Applied {
+        let valid = parse_shortcut(&request.shortcut)
+            .is_ok()
+            .then(|| request.shortcut.trim().to_string());
+        let (previous, shortcut) = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.last_error = None;
+            if let Some(text) = valid {
+                inner.last_valid = Some(text);
+            }
+            let shortcut = inner
+                .last_valid
+                .clone()
+                .unwrap_or_else(|| DEFAULT_CAPTURE_SHORTCUT.to_string());
+            (inner.active.take(), shortcut)
+        };
+        if let Some(old) = previous {
+            registrar.unregister(old);
+        }
+        Applied {
+            settings: CaptureSettings {
+                enabled: false,
+                shortcut,
+            },
+            error: None,
+        }
     }
 
     /// True when `shortcut` is the registered capture hotkey.
@@ -240,6 +291,31 @@ pub fn center_in(area: WorkArea, width: u32, height: u32) -> (i32, i32) {
     )
 }
 
+/// WebView2 can blur a window right after it is shown and focused.
+pub const BLUR_GRACE: Duration = Duration::from_millis(250);
+
+/// Whether a `Focused(false)` should hide the capture window: not within
+/// [`BLUR_GRACE`] of the last reveal (the show/focus handoff can blur it).
+pub fn blur_hides(revealed_at: Option<Instant>, now: Instant) -> bool {
+    revealed_at.is_none_or(|shown| now.saturating_duration_since(shown) >= BLUR_GRACE)
+}
+
+/// When the capture window was last revealed; read by the blur handler.
+#[derive(Default)]
+pub struct CaptureWindowState {
+    revealed_at: Mutex<Option<Instant>>,
+}
+
+impl CaptureWindowState {
+    fn mark_revealed(&self) {
+        *self.revealed_at.lock().unwrap() = Some(Instant::now());
+    }
+
+    fn blur_hides(&self) -> bool {
+        blur_hides(*self.revealed_at.lock().unwrap(), Instant::now())
+    }
+}
+
 /// What showing the window needs from the platform; faked in tests.
 pub trait CaptureHost {
     fn is_open(&self) -> bool;
@@ -274,6 +350,9 @@ impl<R: Runtime> CaptureHost for TauriHost<'_, R> {
         let window = capture_window(self.app)
             .ok_or_else(|| AppError::Message("the capture window is not open".to_string()))?;
         center_on_active_monitor(self.app, &window);
+        if let Some(state) = self.app.try_state::<CaptureWindowState>() {
+            state.mark_revealed();
+        }
         window.show()?;
         window.unminimize()?;
         window.set_focus()?;
@@ -344,6 +423,17 @@ pub fn hide<R: Runtime>(app: &AppHandle<R>) -> AppResult<()> {
         window.hide()?;
     }
     Ok(())
+}
+
+/// `Focused(false)` of the capture window: hide it like a launcher, except
+/// during the focus handoff right after a reveal.
+pub fn on_blur<R: Runtime>(window: &tauri::Window<R>) {
+    let hides = window
+        .try_state::<CaptureWindowState>()
+        .is_none_or(|state| state.blur_hides());
+    if hides {
+        let _ = window.hide();
+    }
 }
 
 /// The plugin handler: only a press of the registered capture hotkey shows
@@ -738,6 +828,107 @@ mod tests {
             .apply(&FakeRegistrar::default(), &request(true, "Ctrl+Shift+K"))
             .unwrap();
         assert_eq!(hotkey.status(&saved(true, "Ctrl+Shift+K")).error, None);
+    }
+
+    /// Mimics plugin 2.4.1: `register` blocks until the "main thread" (here
+    /// a second thread) answers, and that thread may be dispatching a press of
+    /// the old shortcut, which calls `is_active`.
+    struct MainThreadRegistrar {
+        hotkey: std::sync::Arc<CaptureHotkey>,
+        probe: Shortcut,
+    }
+
+    impl MainThreadRegistrar {
+        fn press_on_main_thread(&self) {
+            let hotkey = self.hotkey.clone();
+            let probe = self.probe;
+            std::thread::spawn(move || hotkey.is_active(&probe))
+                .join()
+                .unwrap();
+        }
+    }
+
+    impl ShortcutRegistrar for MainThreadRegistrar {
+        fn register(&self, _shortcut: Shortcut) -> Result<(), String> {
+            self.press_on_main_thread();
+            Ok(())
+        }
+
+        fn unregister(&self, _shortcut: Shortcut) {
+            self.press_on_main_thread();
+        }
+    }
+
+    #[test]
+    fn a_hotkey_press_during_reregistration_does_not_deadlock() {
+        use std::sync::{mpsc, Arc};
+        use std::time::Duration;
+
+        let hotkey = Arc::new(CaptureHotkey::default());
+        let registrar = MainThreadRegistrar {
+            hotkey: hotkey.clone(),
+            probe: Shortcut::from_str("Ctrl+Alt+Space").unwrap(),
+        };
+        let (done, finished) = mpsc::channel();
+        let worker = hotkey.clone();
+        std::thread::spawn(move || {
+            worker
+                .apply(&registrar, &request(true, "Ctrl+Alt+Space"))
+                .unwrap();
+            worker
+                .apply(&registrar, &request(true, "Ctrl+Shift+K"))
+                .unwrap();
+            worker
+                .apply(&registrar, &request(false, "Ctrl+Shift+K"))
+                .unwrap();
+            done.send(()).unwrap();
+        });
+        assert!(
+            finished.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "apply deadlocked against is_active"
+        );
+    }
+
+    #[test]
+    fn disabling_with_a_rejected_shortcut_unregisters_and_keeps_the_last_valid_one() {
+        let hotkey = CaptureHotkey::default();
+        let registrar = FakeRegistrar::default();
+        hotkey.start(&registrar, &saved(true, "Ctrl+Alt+Space"));
+        assert_eq!(registrar.registered.borrow().len(), 1);
+
+        for rejected in ["", "Shift+K", "Ctrl+Nope"] {
+            let applied = hotkey.apply(&registrar, &request(false, rejected)).unwrap();
+            assert_eq!(
+                applied.settings,
+                saved(false, "Ctrl+Alt+Space"),
+                "{rejected:?}"
+            );
+            assert_eq!(applied.error, None);
+        }
+        assert!(registrar.registered.borrow().is_empty(), "unregistered");
+        assert!(!hotkey.status(&saved(false, "Ctrl+Alt+Space")).enabled);
+
+        // Without any valid value seen yet, the default is kept.
+        let fresh = CaptureHotkey::default();
+        let applied = fresh
+            .apply(&FakeRegistrar::default(), &request(false, "Shift+K"))
+            .unwrap();
+        assert_eq!(applied.settings, saved(false, "Ctrl+Alt+Space"));
+    }
+
+    #[test]
+    fn blur_right_after_reveal_is_ignored() {
+        use std::time::{Duration, Instant};
+        let shown = Instant::now();
+        assert!(blur_hides(None, shown), "never revealed: blur hides");
+        assert!(!blur_hides(Some(shown), shown));
+        assert!(!blur_hides(
+            Some(shown),
+            shown + BLUR_GRACE - Duration::from_millis(1)
+        ));
+        assert!(blur_hides(Some(shown), shown + BLUR_GRACE));
+        assert!(blur_hides(Some(shown), shown + Duration::from_secs(5)));
+        assert_eq!(BLUR_GRACE, Duration::from_millis(250));
     }
 
     #[test]

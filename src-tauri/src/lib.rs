@@ -106,6 +106,7 @@ pub fn run() {
             // The notes window reads and writes its geometry and pin here.
             app.manage(settings.clone());
             app.manage(capture_window::CaptureHotkey::default());
+            app.manage(capture_window::CaptureWindowState::default());
             capture_window::register_saved(app.handle());
             // Register the click handler before the first tick can show a toast.
             reminders::register_notification_actions(app.handle());
@@ -154,7 +155,7 @@ pub fn run() {
             // Quick capture behaves like a launcher: clicking elsewhere hides
             // it (the typed text stays in the page for the next press).
             WindowEvent::Focused(false) if window.label() == windows::CAPTURE_WINDOW => {
-                let _ = window.hide();
+                capture_window::on_blur(window);
             }
             WindowEvent::Moved(_) | WindowEvent::Resized(_)
                 if window.label() == windows::NOTES_WINDOW =>

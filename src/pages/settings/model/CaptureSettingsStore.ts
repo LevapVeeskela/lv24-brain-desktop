@@ -48,8 +48,13 @@ export class CaptureSettingsStore {
     this.error = null;
   }
 
+  /**
+   * Turning on uses the field; turning off uses the stored shortcut, so a
+   * rejected value in the field can never keep the hotkey on.
+   */
   setEnabled(enabled: boolean): Promise<void> {
-    return this.send({ enabled, shortcut: this.draft });
+    const shortcut = enabled ? this.draft : (this.status?.shortcut ?? this.draft);
+    return this.send({ enabled, shortcut });
   }
 
   /** Saves an edited shortcut, keeping the current on/off choice. */

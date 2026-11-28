@@ -39,6 +39,15 @@ describe("CaptureSettingsStore", () => {
     expect(store.status?.enabled).toBe(true);
   });
 
+  it("turning off sends the stored shortcut, not a rejected draft", async () => {
+    const { store, api } = makeStore({ get: vi.fn(async () => ({ ...off, enabled: true })) });
+    await store.load();
+    store.setDraft("Shift+");
+    await store.setEnabled(false);
+    expect(api.set).toHaveBeenCalledWith({ enabled: false, shortcut: "Ctrl+Alt+Space" });
+    expect(store.status?.enabled).toBe(false);
+  });
+
   it("a conflict keeps the toggle off and names the shortcut", async () => {
     const { store } = makeStore({
       set: vi.fn(async (request) => ({
