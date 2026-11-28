@@ -162,7 +162,8 @@ export interface IdeasSource {
   /** One idea with its body; list rows intentionally omit body. */
   get(id: string): Promise<Idea>;
   create(input: IdeaCreateInput): Promise<Idea>;
-  update(id: string, patch: IdeaUpdateInput): Promise<Idea>;
+  /** `expectedUpdatedAt` makes the write a CAS; a stale one rejects with a 409. */
+  update(id: string, patch: IdeaUpdateInput, expectedUpdatedAt?: string): Promise<Idea>;
   trash(id: string): Promise<Idea>;
   restore(id: string): Promise<Idea>;
   /**

@@ -6,4 +6,5 @@ export {
   type NotesIdeaLookup,
   type NotesStoreDeps,
 } from "./model/NotesStore";
+export { flushOnUnload, type UnloadTarget } from "./model/flushOnUnload";
 export { parseNotesContext, type NotesContext } from "./model/context";

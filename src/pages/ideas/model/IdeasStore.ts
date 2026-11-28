@@ -36,6 +36,10 @@ export const IDEAS_VIEWS: readonly IdeasView[] = [
 /** What a status/field write ended with; `message` is the engine error. */
 export type IdeaWriteOutcome =
   | { status: "ok"; idea: Idea }
+  /** An empty patch: nothing to send, nothing failed. */
+  | { status: "unchanged" }
+  /** A 409 on a write sent with `revision`: the idea changed elsewhere. */
+  | { status: "conflict" }
   | { status: "error"; message: string };
 export type IdeaScope = "all" | "project";
 export type IdeaAction =
@@ -105,6 +109,11 @@ export class IdeasStore {
    * review can reach them). A refresh keeps them until the list has them.
    */
   private detachedIds = new Set<string>();
+  /**
+   * The server revision of a row whose `updatedAt` is a local optimistic
+   * stamp (done/undo in flight). A CAS never sends the stamp.
+   */
+  private serverRevisions = new Map<string, string>();
 
   constructor(source: IdeasSource = ideasApi, options: IdeasStoreOptions = {}) {
     this.source = source;
@@ -416,6 +425,7 @@ export class IdeasStore {
     const closing = !isClosedIdeaStatus(current.status);
     const previous: Idea = { ...current, tags: [...current.tags] };
     const stamp = new Date(this.nowAt).toISOString();
+    this.serverRevisions.set(ideaId, current.updatedAt);
     const optimistic: Idea = closing
       ? { ...current, status: "done", completedAt: stamp, updatedAt: stamp }
       : {
@@ -459,6 +469,7 @@ export class IdeasStore {
       return false;
     } finally {
       runInAction(() => {
+        this.serverRevisions.delete(ideaId);
         this.action = null;
         this.actionId = null;
       });
@@ -472,6 +483,10 @@ export class IdeasStore {
     }
     this.refreshNow();
     const stamp = new Date(this.nowAt).toISOString();
+    const loaded = this.items.find((idea) => idea.id === previous.id);
+    if (loaded) {
+      this.serverRevisions.set(previous.id, loaded.updatedAt);
+    }
     runInAction(() => {
       this.action = "reopen";
       this.actionId = previous.id;
@@ -505,6 +520,7 @@ export class IdeasStore {
       return false;
     } finally {
       runInAction(() => {
+        this.serverRevisions.delete(previous.id);
         this.action = null;
         this.actionId = null;
       });
@@ -517,7 +533,9 @@ export class IdeasStore {
    * repeats are harmless.
    */
   save(ideaId: string, patch: IdeaUpdateInput): Promise<boolean> {
-    return this.write(ideaId, patch).then((outcome) => outcome.status === "ok");
+    return this.write(ideaId, patch).then(
+      (outcome) => outcome.status === "ok" || outcome.status === "unchanged",
+    );
   }
 
   /**
@@ -530,7 +548,8 @@ export class IdeasStore {
     options: IdeaActionOptions = {},
   ): Promise<IdeaWriteOutcome> {
     if (Object.keys(patch).length === 0) {
-      return Promise.resolve({ status: "error", message: "empty patch" });
+      // Nothing to send; never an (untranslated) error toast.
+      return Promise.resolve({ status: "unchanged" });
     }
     const task = this.saveChain.then(() =>
       this.performSave(ideaId, patch, options),
@@ -560,6 +579,7 @@ export class IdeasStore {
       const saved = await this.source.update(
         ideaId,
         patch,
+        options.revision,
       );
       runInAction(() => {
         this.replace(saved);
@@ -569,6 +589,13 @@ export class IdeasStore {
       }
       return { status: "ok", idea: saved };
     } catch (cause) {
+      if (options.revision && isConflict(cause)) {
+        // A batch (refresh: false) refreshes once at its end.
+        if (options.refresh !== false) {
+          await this.refresh();
+        }
+        return { status: "conflict" };
+      }
       const message = errorMessage(cause);
       if (!silent) {
         runInAction(() => {
@@ -613,7 +640,8 @@ export class IdeasStore {
     const current = this.items.find((idea) => idea.id === ideaId);
     // The review passes the revision it showed: CAS checks what the user saw,
     // and it also covers a row the capped list did not load.
-    const revision = options.revision ?? current?.updatedAt;
+    const revision =
+      options.revision ?? this.serverRevisions.get(ideaId) ?? current?.updatedAt;
     const silent = options.silent === true;
     if (!snooze || !revision || !until.trim()) {
       return { status: "error" };
@@ -636,8 +664,11 @@ export class IdeasStore {
       }
       return { status: "ok", idea: saved };
     } catch (cause) {
-      if (cause instanceof LocalApiError && cause.status === 409) {
-        await this.refresh();
+      if (isConflict(cause)) {
+        // A batch (refresh: false) refreshes once at its end.
+        if (options.refresh !== false) {
+          await this.refresh();
+        }
         return { status: "conflict" };
       }
       const message = errorMessage(cause);
@@ -897,4 +928,9 @@ function isOlderRevision(candidate: string, current: string): boolean {
     return candidate < current;
   }
   return candidateTime < currentTime;
+}
+
+/** A stale compare-and-swap revision. */
+function isConflict(cause: unknown): boolean {
+  return cause instanceof LocalApiError && cause.status === 409;
 }

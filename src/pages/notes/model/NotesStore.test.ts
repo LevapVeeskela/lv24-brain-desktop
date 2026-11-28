@@ -476,3 +476,61 @@ describe("NotesStore fix round 2", () => {
     expect(store.draft.body).toBe("typed during the pin");
   });
 });
+
+describe("NotesStore final review", () => {
+  const memoA = memoFixture({ id: "memo-2026-11-28-a-01jcs0000000000000000000", body: "A" });
+  const memoB = memoFixture({ id: "memo-2026-11-28-b-01jcs0000000000000000000", body: "B" });
+  const memoC = memoFixture({ id: "memo-2026-11-28-c-01jcs0000000000000000000", body: "C" });
+
+  function gatedGet(source: ReturnType<typeof spySource>) {
+    const get = source.get.getMockImplementation()!;
+    const gates: Array<() => void> = [];
+    source.get.mockImplementation(async (id) => {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return get(id);
+    });
+    return gates;
+  }
+
+  it("text typed while the next note loads is saved, never dropped", async () => {
+    const { source, store } = await selected([memoA, memoB]);
+    const gates = gatedGet(source);
+    const switching = store.select(memoB.id);
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    store.editBody("typed during the get");
+    gates[0]();
+    await switching;
+    await store.settled();
+    expect(source.update).toHaveBeenCalledWith(
+      memoA.id,
+      expect.objectContaining({ body: "typed during the get" }),
+    );
+    expect(store.dirty).toBe(false);
+  });
+
+  it("two quick picks resolving out of order show the latest pick", async () => {
+    const { source, store } = await selected([memoA, memoB, memoC]);
+    const gates = gatedGet(source);
+    const first = store.select(memoB.id);
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    const second = store.select(memoC.id);
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    gates[1]();
+    await second;
+    gates[0]();
+    await first;
+    expect(store.selectedId).toBe(memoC.id);
+    expect(store.draft.body).toBe("C");
+  });
+
+  it("dispose starts saving pending text instead of dropping it", async () => {
+    const { source, store } = await selected();
+    store.editBody("typed before quit");
+    store.dispose();
+    await store.settled();
+    expect(source.update).toHaveBeenCalledWith(
+      memoFixture().id,
+      expect.objectContaining({ body: "typed before quit" }),
+    );
+  });
+});

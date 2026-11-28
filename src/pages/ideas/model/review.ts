@@ -399,8 +399,12 @@ export class IdeasReviewStore {
       const result = await this.writer.write(idea.id, patchFor(action), {
         silent: true,
         refresh: false,
+        revision: idea.updatedAt,
       });
-      return result.status === "ok" ? null : { message: result.message };
+      if (result.status === "error") {
+        return { message: result.message };
+      }
+      return result.status === "conflict" ? { message: "", conflict: true } : null;
     } catch (cause) {
       return { message: errorMessage(cause) };
     }

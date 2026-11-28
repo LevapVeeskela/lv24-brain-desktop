@@ -16,13 +16,14 @@ export interface IdeaActionOptions {
   /** The caller reports the failure itself (the review batch toast). */
   silent?: boolean;
   /**
-   * Snooze CAS revision the user saw (the review row). It wins over the
-   * loaded list row, so a change made after the review was read is a 409.
+   * CAS revision the user saw (the review row) for a snooze or a write. It
+   * wins over the loaded list row, so a change made after the review was read
+   * is a 409.
    */
   revision?: string;
   /**
-   * `false` skips the list refresh after a successful write; a batch refreshes
-   * once at the end. A 409 always refetches.
+   * `false` skips the list refresh after a write, a 409 included; a batch
+   * refreshes once at the end.
    */
   refresh?: boolean;
 }

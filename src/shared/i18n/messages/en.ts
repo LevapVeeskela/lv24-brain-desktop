@@ -1002,6 +1002,7 @@ export const en = {
   "notes.shortcuts": "Ctrl+Enter saves · Esc hides",
   "notes.readOnlyTrash": "This note is in the trash. Restore it to edit.",
   "notes.editor": "Note editor",
+  "notes.toolbar": "Note actions",
   "notes.open": "Notes",
   "ideas.notesFor": "Notes for “{title}”",
   "palette.openNotes": "Open notes",

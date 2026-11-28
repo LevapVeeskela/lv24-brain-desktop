@@ -1452,6 +1452,21 @@ struct Snapshot {
     delivery_error: Option<String>,
 }
 
+impl Snapshot {
+    /// With `hide_titles` on, the in-memory digest keeps ids and the count but
+    /// no title, like the watermark file.
+    fn apply_hide_titles(&mut self, hide_titles: bool) {
+        if !hide_titles {
+            return;
+        }
+        if let Some(missed) = self.missed.as_mut() {
+            for item in &mut missed.items {
+                item.title.clear();
+            }
+        }
+    }
+}
+
 pub struct ReminderEngine {
     app: AppHandle,
     supervisor: Arc<Supervisor>,
@@ -1675,7 +1690,9 @@ impl ReminderEngine {
     /// Validates and persists new reminder settings, then wakes the scheduler
     /// so enabling reminders does not wait for the next 30 s tick.
     pub fn apply_settings(&self, next: ReminderSettings) -> AppResult<RemindersStatus> {
+        let hide_titles = next.hide_titles;
         self.settings.set_reminders(next)?;
+        self.snapshot.lock().unwrap().apply_hide_titles(hide_titles);
         self.wake.notify_one();
         Ok(self.status())
     }
@@ -2892,6 +2909,31 @@ mod tests {
         );
         assert!(complete.notified.is_empty());
         assert!(complete.pending.is_empty());
+    }
+
+    #[test]
+    fn enabling_hide_titles_clears_missed_titles_in_memory() {
+        let mut snapshot = Snapshot {
+            missed: Some(MissedEvent {
+                count: 1,
+                items: vec![MissedItem {
+                    id: "idea-a".to_string(),
+                    title: "Secret plan alpha".to_string(),
+                }],
+            }),
+            ..Snapshot::default()
+        };
+        snapshot.apply_hide_titles(false);
+        assert_eq!(
+            snapshot.missed.as_ref().unwrap().items[0].title,
+            "Secret plan alpha"
+        );
+
+        snapshot.apply_hide_titles(true);
+        let missed = snapshot.missed.as_ref().unwrap();
+        assert_eq!(missed.count, 1);
+        assert_eq!(missed.items[0].id, "idea-a");
+        assert!(missed.items[0].title.is_empty());
     }
 
     #[test]

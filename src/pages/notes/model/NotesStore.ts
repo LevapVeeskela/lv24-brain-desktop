@@ -88,6 +88,7 @@ type PrivateKeys =
   | "saved"
   | "lastRaw"
   | "listSeq"
+  | "selectSeq"
   | "draftKey"
   | "version"
   | "createPersonal"
@@ -143,6 +144,8 @@ export class NotesStore {
   private saved = { draftKey: -1, version: -1 };
   private lastRaw: string | null = null;
   private listSeq = 0;
+  /** The latest select() call; an older one that resolves later is dropped. */
+  private selectSeq = 0;
   private draftKey = 0;
   private version = 0;
   private createPersonal = false;
@@ -165,6 +168,7 @@ export class NotesStore {
         saved: false,
         lastRaw: false,
         listSeq: false,
+        selectSeq: false,
         draftKey: false,
         version: false,
         createPersonal: false,
@@ -330,10 +334,16 @@ export class NotesStore {
 
   // ---- selection ---------------------------------------------------------
 
-  /** Opens a memo; refuses while the current draft holds text it cannot save. */
+  /**
+   * Opens a memo; refuses while the current draft holds text it cannot save.
+   * Text typed while the memo loads is saved first (or the switch is
+   * abandoned), and only the latest of several quick picks is shown.
+   */
   async select(id: string): Promise<void> {
     if (id === this.selectedId) return;
+    const seq = ++this.selectSeq;
     if (!(await this.leaveDraft())) return;
+    if (seq !== this.selectSeq) return;
     const local = this.items.find((memo) => memo.id === id) ?? null;
     if (local && (this.filter === "trash" || local.path.includes("/trash/"))) {
       this.showMemo(local);
@@ -341,8 +351,10 @@ export class NotesStore {
     }
     try {
       const memo = await this.deps.source.get(id);
+      if (!(await this.mayReplaceDraft(seq))) return;
       runInAction(() => this.showMemo(memo));
     } catch (cause) {
+      if (!(await this.mayReplaceDraft(seq))) return;
       runInAction(() => {
         this.resetEditorState();
         this.selectedId = id;
@@ -557,8 +569,12 @@ export class NotesStore {
     }
   }
 
+  /**
+   * Best effort on quit or unmount: starts saving pending text (the request
+   * is not awaited) instead of dropping the debounce timer with it.
+   */
   dispose(): void {
-    this.clearSaveTimer();
+    void this.flush();
     if (this.searchTimer) clearTimeout(this.searchTimer);
     this.searchTimer = null;
   }
@@ -580,6 +596,18 @@ export class NotesStore {
   private clearSaveTimer(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
+  }
+
+  /**
+   * After an awaited load: true when select `seq` is still the latest and the
+   * draft holds nothing unsaved. Text typed meanwhile is flushed first; text
+   * that cannot be saved keeps the current memo (the switch is abandoned).
+   */
+  private async mayReplaceDraft(seq: number): Promise<boolean> {
+    if (seq !== this.selectSeq) return false;
+    if (!this.dirty) return true;
+    if (!(await this.leaveDraft())) return false;
+    return seq === this.selectSeq;
   }
 
   /** Flushes and reports whether the current draft may be replaced. */

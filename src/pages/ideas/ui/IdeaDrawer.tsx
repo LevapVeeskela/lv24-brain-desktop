@@ -36,7 +36,6 @@ import {
   draftFieldPatch,
   draftIsDirty,
   draftPatch,
-  draftsEqual,
   statusChange,
   toIdeaDraft,
   type IdeaDraft,
@@ -45,6 +44,7 @@ import {
   applySnoozedDue,
   drawerCloseAction,
   drawerStatus,
+  reseedDraft,
 } from "../model/drawer";
 import { ideaSourceText } from "../model/format";
 import { snoozeChoices, type IdeaSnoozeResult } from "../model/snooze";
@@ -137,19 +137,7 @@ export function IdeaDrawer({
     if (savesInFlight.current === 0) {
       setPendingDraft(null);
     }
-    setDraft((current) => {
-      // A list row omits the body; the store replaces it with the detail read
-      // (or a refresh). Re-seed a draft the user has not edited yet.
-      if (draftsEqual(current, toIdeaDraft(previous))) {
-        return toIdeaDraft(idea);
-      }
-      // The store writes the desktop default lead on an edit that leaves the
-      // reminder untouched; mirror it so the drawer does not look dirty after
-      // that save.
-      return current.reminder === "" && idea.remindBeforeMinutes
-        ? { ...current, reminder: String(idea.remindBeforeMinutes) }
-        : current;
-    });
+    setDraft((current) => reseedDraft(current, previous, idea));
   }, [idea]);
 
   // The drawer is modal; open on the title and hand focus back to the row.

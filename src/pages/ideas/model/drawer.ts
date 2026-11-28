@@ -1,6 +1,6 @@
 import type { Idea } from "@/entities/ideas/model/types";
 import type { MessageKey, MessageParams } from "@/shared/i18n";
-import { toIdeaDraft, type IdeaDraft } from "./draft";
+import { draftsEqual, toIdeaDraft, type IdeaDraft } from "./draft";
 
 export type DrawerCloseAction = "close" | "commit-and-close" | "confirm-discard";
 
@@ -71,4 +71,16 @@ export function drawerStatus(input: DrawerStatusInput): DrawerStatus {
 export function applySnoozedDue(draft: IdeaDraft, snoozed: Idea): IdeaDraft {
   const due = toIdeaDraft(snoozed);
   return { ...draft, dueDate: due.dueDate, dueTime: due.dueTime };
+}
+
+/**
+ * The drawer draft after the idea changed. A list row omits the body; the
+ * store replaces it with the detail read (or a refresh), so a draft the user
+ * has not edited yet is re-seeded. An edited draft stays exactly as typed.
+ */
+export function reseedDraft(current: IdeaDraft, previous: Idea, idea: Idea): IdeaDraft {
+  if (draftsEqual(current, toIdeaDraft(previous))) {
+    return toIdeaDraft(idea);
+  }
+  return current;
 }

@@ -7,6 +7,7 @@ import type {
   IdeaUpdateInput,
 } from "@/entities/ideas/model/types";
 import { translate, type MessageKey, type MessageParams } from "@/shared/i18n";
+import { LocalApiError } from "@/shared/api/client";
 import { ideaFixture } from "@/test/fixtures";
 import {
   bulkSnoozeChoices,
@@ -346,6 +347,64 @@ describe("IdeasReviewStore with the real ideas store", () => {
     await store.load();
     await store.apply(["a"], { kind: "snooze", until: "tomorrow" });
     expect(expected).toEqual(["2026-11-01T09:00:00Z"]);
+  });
+});
+
+describe("IdeasReviewStore revisions (final review)", () => {
+  const now = new Date(2026, 10, 27, 12, 0, 0, 0);
+
+  function conflictingStore(rows: Idea[], seen: Idea[]) {
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: rows });
+    let lists = 0;
+    const list = source.list.bind(source);
+    source.list = (filter) => {
+      lists += 1;
+      return list(filter);
+    };
+    const expected: Array<[string, string | undefined]> = [];
+    source.update = async (id, _patch, revision) => {
+      expected.push([id, revision]);
+      throw new LocalApiError(409, "conflict", "idea changed");
+    };
+    source.snooze = async () => {
+      throw new LocalApiError(409, "conflict", "idea changed");
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    const store = new IdeasReviewStore(async () => reviewOf({ stale: seen }), ideas, { storage: null });
+    return { ideas, store, expected, lists: () => lists };
+  }
+
+  it("sends someday and drop with the revision shown in the review row; a 409 fails that id", async () => {
+    const listed = idea("a", { updatedAt: "2026-11-27T10:00:00Z" });
+    const seen = { ...listed, updatedAt: "2026-11-01T09:00:00Z" };
+    const { ideas, store, expected } = conflictingStore([listed], [seen]);
+    await ideas.load();
+    await store.load();
+
+    const someday = await store.apply(["a"], { kind: "someday" });
+    const drop = await store.apply(["a"], { kind: "drop", reason: "" });
+    expect(expected).toEqual([
+      ["a", "2026-11-01T09:00:00Z"],
+      ["a", "2026-11-01T09:00:00Z"],
+    ]);
+    for (const outcome of [someday, drop]) {
+      expect(outcome.succeeded).toBe(0);
+      expect(outcome.failures).toEqual([expect.objectContaining({ id: "a", conflict: true })]);
+    }
+  });
+
+  it("N snooze conflicts in a batch lead to one list refresh", async () => {
+    const rows = ["a", "b", "c"].map((id) => idea(id, { dueDate: "2026-11-27" }));
+    const { ideas, store, lists } = conflictingStore(rows, rows);
+    await ideas.load();
+    await store.load();
+    store.selectAll();
+    const before = lists();
+
+    const outcome = await store.applyBulk({ kind: "snooze", until: "tomorrow" });
+    expect(outcome.failures).toHaveLength(3);
+    expect(outcome.failures.every((failure) => failure.conflict)).toBe(true);
+    expect(lists()).toBe(before + 1);
   });
 });
 

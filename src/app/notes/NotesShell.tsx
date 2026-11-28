@@ -7,7 +7,7 @@ import {
   type ContextInbox,
   type NotesWindowApi,
 } from "@/features/notes-window";
-import { NotesPage, NotesStore, type NotesIdeaLookup } from "@/pages/notes";
+import { NotesPage, NotesStore, flushOnUnload, type NotesIdeaLookup } from "@/pages/notes";
 import { useI18n } from "@/shared/i18n";
 
 /** The idea title for the context header: `GET /v1/ideas/{id}` only. */
@@ -41,7 +41,12 @@ export function NotesShell({
 
   useEffect(() => {
     void store.load();
-    return () => store.dispose();
+    // Quit or reload: start saving debounced text (dispose flushes too).
+    const stopUnloadFlush = flushOnUnload(store.flush, window);
+    return () => {
+      stopUnloadFlush();
+      store.dispose();
+    };
   }, [store]);
 
   useEffect(

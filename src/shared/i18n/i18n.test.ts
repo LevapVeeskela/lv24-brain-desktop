@@ -98,3 +98,21 @@ describe("i18n", () => {
     expect(detectLocale(null, "fr-FR")).toBe("en");
   });
 });
+
+describe("i18n final review wording", () => {
+  it("uses feminine agreement for a snoozed idea and no double colon in ru", () => {
+    expect(ru["ideas.snooze.done"]).toMatch(/отложена/);
+    expect(ru["ideas.review.batchPartial"]).not.toMatch(/:[^:]*\{failed\}:/);
+  });
+
+  it("calls the human author 本人 in zh", () => {
+    expect(zh["notes.author.human"]).toBe("本人");
+  });
+
+  it("has a toolbar label distinct from the editor label", () => {
+    for (const messages of [en, ru, zh]) {
+      expect(messages["notes.toolbar"]).toBeTruthy();
+      expect(messages["notes.toolbar"]).not.toBe(messages["notes.editor"]);
+    }
+  });
+});

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ideaFixture } from "@/test/fixtures";
 import { draftPatch, toIdeaDraft } from "./draft";
-import { applySnoozedDue, drawerCloseAction, drawerStatus } from "./drawer";
+import { applySnoozedDue, drawerCloseAction, drawerStatus, reseedDraft } from "./drawer";
 
 const idle = {
   saving: false,
@@ -117,5 +117,20 @@ describe("snooze re-seeds the due draft", () => {
     expect(next.dueDate).toBe("2026-11-30");
     expect(next.dueTime).toBe("");
     expect(draftPatch(next, snoozed)).toBeNull();
+  });
+});
+
+describe("drawer reseed", () => {
+  it("re-seeds an untouched draft from the new idea", () => {
+    const previous = ideaFixture({ body: "" });
+    const next = ideaFixture({ body: "Full body" });
+    expect(reseedDraft(toIdeaDraft(previous), previous, next)).toEqual(toIdeaDraft(next));
+  });
+
+  it("keeps an edited draft as typed, including a cleared reminder", () => {
+    const previous = ideaFixture({ remindBeforeMinutes: 30 });
+    const edited = { ...toIdeaDraft(previous), reminder: "" };
+    const next = ideaFixture({ remindBeforeMinutes: 30, updatedAt: "2026-11-28T10:00:00Z" });
+    expect(reseedDraft(edited, previous, next)).toBe(edited);
   });
 });

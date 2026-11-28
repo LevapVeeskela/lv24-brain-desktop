@@ -130,3 +130,14 @@ describe("NotesPage", () => {
     expect(renderPage(<NotesPage store={storeWith()} windowApi={windowApi} />)).not.toContain("style=");
   });
 });
+
+describe("NotesPage accessible names", () => {
+  it.each(["en", "ru", "zh"] as const)("gives the %s editor section and its toolbar distinct names", (locale) => {
+    const html = renderPage(<NotesPage store={storeWith()} windowApi={windowApi} />, locale);
+    const section = html.match(/<section class="notes-editor-pane" aria-label="([^"]+)"/)?.[1];
+    const toolbar = html.match(/role="toolbar" aria-label="([^"]+)"/g)?.map((tag) => tag.match(/aria-label="([^"]+)"/)![1]);
+    expect(section).toBeTruthy();
+    expect(toolbar?.length).toBeGreaterThan(0);
+    expect(toolbar).not.toContain(section);
+  });
+});

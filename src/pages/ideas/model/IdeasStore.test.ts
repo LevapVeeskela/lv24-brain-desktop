@@ -787,7 +787,7 @@ describe("IdeasStore", () => {
     expect(calls).toEqual(["2026-11-20T08:00:00Z", "2026-11-27T10:00:00Z"]);
   });
 
-  it("skips the list refresh when asked, but still refetches on a 409", async () => {
+  it("skips the list refresh when asked, a 409 included; the default refetches on a 409", async () => {
     const idea = ideaFixture({ id: "quiet-refresh", dueDate: "2026-11-27" });
     const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: [idea] });
     let lists = 0;
@@ -812,6 +812,9 @@ describe("IdeasStore", () => {
     expect(lists).toBe(before);
     conflict = true;
     await ideas.snooze("quiet-refresh", "tomorrow", { refresh: false });
+    // A batch refreshes once at its end instead.
+    expect(lists).toBe(before);
+    await ideas.snooze("quiet-refresh", "tomorrow");
     expect(lists).toBe(before + 1);
   });
 
@@ -840,5 +843,53 @@ describe("IdeasStore", () => {
     expect(ideas.openError).toBe("no such idea");
     ideas.dismissError();
     expect(ideas.openError).toBeNull();
+  });
+
+  it("never sends the optimistic stamp as the snooze revision while done is in flight", async () => {
+    const idea = ideaFixture({ id: "racing", dueDate: "2026-11-27", updatedAt: "2026-11-26T07:00:00Z" });
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: [idea] });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const update = source.update.bind(source);
+    source.update = async (id, patch) => {
+      await gate;
+      return update(id, patch);
+    };
+    const revisions: Array<string | undefined> = [];
+    source.snooze = async (_id, _until, expected) => {
+      revisions.push(expected);
+      return idea;
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+
+    const done = ideas.toggleDone("racing");
+    expect(ideas.items.find((row) => row.id === "racing")?.updatedAt).not.toBe(idea.updatedAt);
+    await ideas.snooze("racing", "tomorrow");
+    release();
+    await done;
+    expect(revisions).toEqual(["2026-11-26T07:00:00Z"]);
+  });
+
+  it("treats an empty patch as unchanged and never surfaces an untranslated error", async () => {
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now });
+    let updates = 0;
+    const update = source.update.bind(source);
+    source.update = (id, patch) => {
+      updates += 1;
+      return update(id, patch);
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    const target = ideas.items[0];
+
+    const outcome = await ideas.write(target.id, {});
+    expect(outcome.status).not.toBe("error");
+    expect(JSON.stringify(outcome)).not.toContain("empty patch");
+    await expect(ideas.save(target.id, {})).resolves.toBe(true);
+    expect(updates).toBe(0);
+    expect(ideas.actionError).toBeNull();
   });
 });

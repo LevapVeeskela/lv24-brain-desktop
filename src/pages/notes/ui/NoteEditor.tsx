@@ -156,7 +156,7 @@ export const NoteEditor = observer(function NoteEditor({ store }: { store: Notes
           </span>
         ) : null}
       </div>
-      <div className="notes-editor-actions" role="toolbar" aria-label={t("notes.editor")}>
+      <div className="notes-editor-actions" role="toolbar" aria-label={t("notes.toolbar")}>
         <Button variant="ghost" aria-pressed={store.preview} onClick={store.togglePreview} data-testid="notes-preview-toggle">
           {t("notes.preview")}
         </Button>
