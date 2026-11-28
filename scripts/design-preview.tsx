@@ -7,6 +7,8 @@
  * Notes window (1.9 task 19): add `window=notes`, optionally `ctx=idea:<id>` or
  * `ctx=memo:<id>` and `notes=conflict|personal|problem`, e.g.
  * /scripts/design-preview.html?window=notes&locale=ru&ctx=idea:idea-fixture-long-title-01jcs0000000000000000000
+ * Quick capture (1.9 task 21): `window=capture`, optionally `capture=fail`
+ * (the POST fails) or `capture=conflict` (Settings reports a taken shortcut).
  */
 import ReactDOM from "react-dom/client";
 import { emit } from "@tauri-apps/api/event";
@@ -29,7 +31,10 @@ if (!import.meta.env.DEV || !["localhost", "127.0.0.1", "[::1]"].includes(locati
 const query = new URLSearchParams(location.search);
 const requestedLocale = query.get("locale");
 const locale = requestedLocale === "ru" || requestedLocale === "zh" ? requestedLocale : "en";
-const windowLabel = query.get("window") === "notes" ? "notes" : "main";
+const requestedWindow = query.get("window");
+const windowLabel = requestedWindow === "notes" || requestedWindow === "capture" ? requestedWindow : "main";
+const captureScenario = query.get("capture");
+let captureStatus = { enabled: false, shortcut: "Ctrl+Alt+Space", error: captureScenario === "conflict" ? "conflict" : null };
 const notesScenario = query.get("notes");
 let pendingNotesContext: string | null = query.get("ctx");
 let notesOnTop = false;
@@ -264,6 +269,7 @@ async function ideasApi(method: string, path: string, search: URLSearchParams, r
     return response({ ideas: page.ideas.map(ideaWire), problems: page.problems, total: page.ideas.length });
   }
   if (path === "/v1/ideas" && method === "POST") {
+    if (captureScenario === "fail") return response({ error: { code: "unavailable", message: "Fixture: the engine is unavailable" } }, 503);
     const idea = await ideasSource.create({
       title: String(body.title ?? ""), projectId: String(body.project_id ?? "personal"),
       source: { type: "desktop" },
@@ -521,6 +527,15 @@ mockIPC(async (command, payload) => {
       notesOnTop = Boolean(args.on);
       return notesOnTop;
     case "plugin:window|is_always_on_top": return notesOnTop;
+    case "capture_window_hide": return undefined;
+    case "capture_settings_get": return structuredClone(captureStatus);
+    case "capture_settings_set": {
+      const request = args.settings as { enabled: boolean; shortcut: string };
+      captureStatus = captureScenario === "conflict" && request.enabled
+        ? { enabled: false, shortcut: request.shortcut.trim(), error: "conflict" }
+        : { enabled: request.enabled, shortcut: request.shortcut.trim(), error: null };
+      return structuredClone(captureStatus);
+    }
     default: throw new Error(`Unimplemented fixture command: ${command}`);
   }
 }, { shouldMockEvents: true });

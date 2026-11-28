@@ -1,13 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { notesContextInbox, notesWindowApi } from "@/features/notes-window";
-import {
-  I18nProvider,
-  LOCALE_STORAGE_KEY,
-  detectLocale,
-  persistLocale,
-  type Locale,
-} from "@/shared/i18n";
+import { I18nProvider, useStoredLocale } from "@/shared/i18n";
 import { FeedbackProvider } from "@/shared/ui/Feedback";
 import { NotesShell } from "./NotesShell";
 
@@ -18,22 +11,7 @@ import { NotesShell } from "./NotesShell";
  * a change there arrives as a DOM `storage` event.
  */
 export function NotesApp() {
-  const [locale, setLocale] = useState<Locale>(() => detectLocale());
-
-  useEffect(() => {
-    const onStorage = (event: StorageEvent): void => {
-      if (event.key === LOCALE_STORAGE_KEY) {
-        setLocale(detectLocale());
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
-  const changeLocale = useCallback((next: Locale) => {
-    persistLocale(next);
-    setLocale(next);
-  }, []);
+  const [locale, changeLocale] = useStoredLocale();
 
   return (
     <I18nProvider locale={locale} onLocaleChange={changeLocale}>

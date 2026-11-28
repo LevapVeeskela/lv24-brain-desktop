@@ -67,6 +67,19 @@ describe("App window branch", () => {
     expect(spies.listen).not.toHaveBeenCalled();
   });
 
+  it("renders the capture bar in the capture window without listening stores", () => {
+    spies.label.current = "capture";
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain('data-testid="capture-page-root"');
+    expect(html).toContain('data-testid="capture-input"');
+    expect(html).not.toContain('data-testid="notes-shell-root"');
+    expect(spies.constructed).toEqual([]);
+    expect(spies.EngineStore).not.toHaveBeenCalled();
+    expect(spies.SettingsStore).not.toHaveBeenCalled();
+    expect(spies.RemindersStore).not.toHaveBeenCalled();
+    expect(spies.listen).not.toHaveBeenCalled();
+  });
+
   it("builds the root store in the main window (control for the spies)", () => {
     spies.label.current = "main";
     expect(() => renderToStaticMarkup(<App />)).toThrow(

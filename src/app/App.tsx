@@ -8,7 +8,12 @@ import {
 import { Button } from "@/shared/ui/Button";
 import { Notice } from "@/shared/ui/Notice";
 import { FeedbackProvider } from "@/shared/ui/Feedback";
-import { NOTES_WINDOW_LABEL, currentWindowLabel } from "@/shared/api/window";
+import {
+  CAPTURE_WINDOW_LABEL,
+  NOTES_WINDOW_LABEL,
+  currentWindowLabel,
+} from "@/shared/api/window";
+import { CaptureApp } from "./capture/CaptureApp";
 import { NotesApp } from "./notes/NotesApp";
 import {
   RootStoreProvider,
@@ -97,8 +102,8 @@ const AppShell = observer(function AppShell() {
 });
 
 /**
- * The window label is read before any store exists: the notes window renders
- * its own light shell and never constructs the RootStore.
+ * The window label is read before any store exists: the notes and capture
+ * windows render their own light shells and never construct the RootStore.
  */
 export function App({
   windowLabel = currentWindowLabel(),
@@ -107,6 +112,9 @@ export function App({
 }) {
   if (windowLabel === NOTES_WINDOW_LABEL) {
     return <NotesApp />;
+  }
+  if (windowLabel === CAPTURE_WINDOW_LABEL) {
+    return <CaptureApp />;
   }
   return (
     <RootStoreProvider>

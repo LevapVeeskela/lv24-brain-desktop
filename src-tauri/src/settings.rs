@@ -130,6 +130,30 @@ pub struct NotesGeometry {
     pub height: u32,
 }
 
+/// Default accelerator of the quick-capture hotkey (K2).
+pub const DEFAULT_CAPTURE_SHORTCUT: &str = "Ctrl+Alt+Space";
+
+/// Quick-capture hotkey preferences. Flat in the JSON (`captureEnabled`,
+/// `captureShortcut`) like the reminder fields. Off by default: nothing is
+/// registered system-wide until the user turns it on in Settings.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CaptureSettings {
+    #[serde(rename = "captureEnabled")]
+    pub enabled: bool,
+    #[serde(rename = "captureShortcut")]
+    pub shortcut: String,
+}
+
+impl Default for CaptureSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            shortcut: DEFAULT_CAPTURE_SHORTCUT.to_string(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -144,6 +168,9 @@ pub struct Settings {
     pub notes_geometry: Option<NotesGeometry>,
     /// The notes window header pin.
     pub notes_always_on_top: bool,
+    /// Quick-capture hotkey fields stay flat in the JSON.
+    #[serde(flatten)]
+    pub capture: CaptureSettings,
 }
 
 /// Cheap to clone: every clone shares the same file path and mutex, so the
@@ -234,6 +261,15 @@ impl SettingsStore {
             return Ok(());
         }
         settings.notes_always_on_top = on;
+        self.persist(&settings)
+    }
+
+    pub fn set_capture(&self, next: CaptureSettings) -> AppResult<()> {
+        let mut settings = self.settings.lock().unwrap();
+        if settings.capture == next {
+            return Ok(());
+        }
+        settings.capture = next;
         self.persist(&settings)
     }
 
@@ -420,6 +456,33 @@ mod tests {
         let settings = SettingsStore::load(path).unwrap().get();
         assert_eq!(settings.notes_geometry, None);
         assert!(!settings.notes_always_on_top);
+    }
+
+    #[test]
+    fn capture_settings_default_off_and_round_trip_flat() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, r#"{"paused":true,"notesAlwaysOnTop":true}"#).unwrap();
+        let store = SettingsStore::load(path.clone()).unwrap();
+        assert_eq!(store.get().capture, CaptureSettings::default());
+        assert!(!store.get().capture.enabled, "off until enabled");
+        assert_eq!(store.get().capture.shortcut, "Ctrl+Alt+Space");
+
+        let next = CaptureSettings {
+            enabled: true,
+            shortcut: "Ctrl+Shift+K".to_string(),
+        };
+        store.set_capture(next.clone()).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("\"captureEnabled\": true"), "{raw}");
+        assert!(
+            raw.contains("\"captureShortcut\": \"Ctrl+Shift+K\""),
+            "{raw}"
+        );
+        let reloaded = SettingsStore::load(path).unwrap().get();
+        assert_eq!(reloaded.capture, next);
+        assert!(reloaded.paused);
+        assert!(reloaded.notes_always_on_top);
     }
 
     #[test]

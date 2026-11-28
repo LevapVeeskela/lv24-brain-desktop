@@ -19,6 +19,7 @@ import { useI18n } from "@/shared/i18n";
 import { formatDateTime } from "@/shared/lib/format";
 import { errorMessage } from "@/shared/lib/errors";
 import { HooksStore } from "../model/HooksStore";
+import { CaptureSettings } from "./CaptureSettings";
 
 const HOOKS_COMMAND = "brain agents sync --hooks";
 
@@ -116,6 +117,7 @@ export const SettingsPage = observer(function SettingsPage({
           <AutostartToggle engine={engine} />
         </div>
         <RemindersSettings />
+        <CaptureSettings />
         <UpdateCheck settings={settings} />
 </div> },
         { id: "diagnostics", label: t("settings.diagnostics"), content: <div className="page">

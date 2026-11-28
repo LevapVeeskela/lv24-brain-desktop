@@ -91,3 +91,5 @@ export type { MessageKey, MessageParams };
 
 export { I18nProvider, useI18n } from "./I18nProvider";
 export type { I18nValue } from "./I18nProvider";
+
+export { useStoredLocale } from "./useStoredLocale";

@@ -1,5 +1,6 @@
 mod api;
 mod autostart;
+mod capture_window;
 mod commands;
 mod deep_link;
 mod engine;
@@ -35,6 +36,15 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
+        // Rust-only: the webviews get no global-shortcut permission. Nothing
+        // is registered until the user enables quick capture in Settings.
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    capture_window::on_shortcut(app, shortcut, event.state());
+                })
+                .build(),
+        )
         .plugin(autostart.build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -68,6 +78,9 @@ pub fn run() {
             notes_window::notes_window_take_context,
             notes_window::notes_window_set_always_on_top,
             notes_window::notes_window_hide,
+            capture_window::capture_settings_get,
+            capture_window::capture_settings_set,
+            capture_window::capture_window_hide,
         ])
         .setup(|app| {
             let paths = engine::paths::AppPaths::resolve(app.handle())?;
@@ -92,6 +105,8 @@ pub fn run() {
             app.manage(notes_window::NotesWindowState::default());
             // The notes window reads and writes its geometry and pin here.
             app.manage(settings.clone());
+            app.manage(capture_window::CaptureHotkey::default());
+            capture_window::register_saved(app.handle());
             // Register the click handler before the first tick can show a toast.
             reminders::register_notification_actions(app.handle());
             app.manage(reminders::ReminderEngine::start(
@@ -123,7 +138,8 @@ pub fn run() {
             WindowEvent::CloseRequested { api, .. } => {
                 let app = window.app_handle();
                 let is_notes = window.label() == windows::NOTES_WINDOW;
-                if !is_notes {
+                let is_secondary = is_notes || window.label() == windows::CAPTURE_WINDOW;
+                if !is_secondary {
                     lifecycle::record(app, lifecycle::Event::CloseRequested, None);
                 }
                 let quitting = commands::supervisor(app).is_quitting();
@@ -134,6 +150,11 @@ pub fn run() {
                     }
                     let _ = window.hide();
                 }
+            }
+            // Quick capture behaves like a launcher: clicking elsewhere hides
+            // it (the typed text stays in the page for the next press).
+            WindowEvent::Focused(false) if window.label() == windows::CAPTURE_WINDOW => {
+                let _ = window.hide();
             }
             WindowEvent::Moved(_) | WindowEvent::Resized(_)
                 if window.label() == windows::NOTES_WINDOW =>

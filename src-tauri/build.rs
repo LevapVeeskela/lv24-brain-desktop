@@ -32,6 +32,9 @@ const COMMANDS: &[&str] = &[
     "notes_window_hide",
     "notes_window_take_context",
     "capture_window_hide",
+    // Quick-capture settings (Task 21), main window only.
+    "capture_settings_get",
+    "capture_settings_set",
 ];
 
 fn main() {

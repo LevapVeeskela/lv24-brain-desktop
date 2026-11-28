@@ -120,6 +120,23 @@ mod tests {
     }
 
     #[test]
+    fn capture_settings_are_main_only() {
+        const MAIN: &str = include_str!("../capabilities/main.json");
+        let main = permissions(MAIN);
+        for command in ["allow-capture-settings-get", "allow-capture-settings-set"] {
+            assert!(main.contains(&command.to_string()), "main lacks {command}");
+            assert!(!permissions(NOTES).contains(&command.to_string()));
+            assert!(!permissions(CAPTURE).contains(&command.to_string()));
+        }
+        // The webviews never get the global-shortcut plugin API: Rust owns it.
+        for raw in [MAIN, NOTES, CAPTURE] {
+            assert!(!permissions(raw)
+                .iter()
+                .any(|permission| permission.starts_with("global-shortcut")));
+        }
+    }
+
+    #[test]
     fn only_the_main_label_is_the_main_window() {
         assert!(is_main_window("main"));
         for label in ["notes", "capture", "", "Main", "main "] {

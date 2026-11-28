@@ -4,6 +4,7 @@ import { tauriInvoke } from "./tauri";
 /** Window labels; they must match `src-tauri/src/windows.rs`. */
 export const MAIN_WINDOW_LABEL = "main";
 export const NOTES_WINDOW_LABEL = "notes";
+export const CAPTURE_WINDOW_LABEL = "capture";
 
 /**
  * The label of the webview this bundle runs in. Read synchronously from the

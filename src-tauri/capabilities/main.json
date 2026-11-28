@@ -27,6 +27,8 @@
     "allow-reminders-dismiss-digest",
     "allow-ideas-test-notification",
     "allow-deep-link-take",
-    "allow-notes-window-open"
+    "allow-notes-window-open",
+    "allow-capture-settings-get",
+    "allow-capture-settings-set"
   ]
 }
