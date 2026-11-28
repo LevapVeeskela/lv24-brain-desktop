@@ -2520,9 +2520,11 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   background: var(--surface-hover);
 }
 
-/* High priority: a left marker, not another pill. */
+/* High priority: a left bar (the non-colour cue, plus the sr-only label) in
+   the danger tone, so it never reads as the amber overdue warning. Same tone
+   as the calendar's high-priority mark. */
 .idea-row--high {
-  box-shadow: inset 3px 0 0 var(--warning);
+  box-shadow: inset 3px 0 0 var(--danger);
 }
 
 /* Keyboard cursor: an inset ring, distinct from hover and the priority mark. */
