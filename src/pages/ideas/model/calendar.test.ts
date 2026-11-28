@@ -14,7 +14,9 @@ import {
   monthGridDays,
   prioritizeCalendarEntries,
   reschedulePatch,
+  movedChipLanded,
   rescheduleKeyTarget,
+  rescheduleModifierKey,
   shiftCalendarMonth,
   weekdayLabels,
 } from "./calendar";
@@ -493,5 +495,33 @@ describe("calendar keyboard", () => {
     ]);
     expect(weekdayLabels("ru", "short")).toHaveLength(7);
     expect(weekdayLabels("zh", "short")).toHaveLength(7);
+  });
+});
+
+describe("calendar keyboard reschedule focus", () => {
+  it("reports when the moved chip has landed on its target day", () => {
+    const moved = ideaFixture({ id: "moved", dueDate: "2026-11-27" });
+    const before = buildMonthGrid(2026, 10, [moved], now);
+    const move = { ideaId: "moved", dayKey: "2026-11-28" };
+    // Still on the old day until the save lands: keep waiting.
+    expect(movedChipLanded(before, move)).toBe(false);
+
+    const after = buildMonthGrid(
+      2026,
+      10,
+      [{ ...moved, dueDate: "2026-11-28" }],
+      now,
+    );
+    expect(movedChipLanded(after, move)).toBe(true);
+    expect(movedChipLanded(after, { ideaId: "other", dayKey: "2026-11-28" })).toBe(
+      false,
+    );
+  });
+
+  it("names the modifier per platform", () => {
+    expect(rescheduleModifierKey("MacIntel")).toBe("Option");
+    expect(rescheduleModifierKey("Win32")).toBe("Alt");
+    expect(rescheduleModifierKey("Linux x86_64")).toBe("Alt");
+    expect(rescheduleModifierKey(undefined)).toBe("Alt");
   });
 });

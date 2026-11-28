@@ -650,7 +650,11 @@ describe("IdeasStore", () => {
     await ideas.load();
 
     expect(ideas.canSnooze).toBe(true);
-    await expect(ideas.snooze("snooze-me", "tomorrow")).resolves.toBe("ok");
+    const outcome = await ideas.snooze("snooze-me", "tomorrow");
+    expect(outcome.status).toBe("ok");
+    expect(outcome.status === "ok" ? outcome.idea.dueDate : null).toBe(
+      "2026-11-28",
+    );
     expect(calls).toEqual([["snooze-me", "tomorrow", "2026-11-26T07:00:00Z"]]);
     expect(ideas.actionError).toBeNull();
   });
@@ -674,7 +678,9 @@ describe("IdeasStore", () => {
     await ideas.load();
     const before = lists;
 
-    await expect(ideas.snooze("stale", "tomorrow")).resolves.toBe("conflict");
+    await expect(ideas.snooze("stale", "tomorrow")).resolves.toEqual({
+      status: "conflict",
+    });
     expect(lists).toBe(before + 1);
     // A conflict is not an error banner; the drawer shows a quiet status.
     expect(ideas.actionError).toBeNull();
@@ -692,7 +698,9 @@ describe("IdeasStore", () => {
     const ideas = new IdeasStore(source, { now: () => now });
     await ideas.load();
 
-    await expect(ideas.snooze("broken", "someday maybe")).resolves.toBe("error");
+    await expect(ideas.snooze("broken", "someday maybe")).resolves.toEqual({
+      status: "error",
+    });
     expect(ideas.actionError).toBe("bad until");
   });
 

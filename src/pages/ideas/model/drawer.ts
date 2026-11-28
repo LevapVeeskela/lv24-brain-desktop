@@ -1,0 +1,74 @@
+import type { Idea } from "@/entities/ideas/model/types";
+import type { MessageKey, MessageParams } from "@/shared/i18n";
+import { toIdeaDraft, type IdeaDraft } from "./draft";
+
+export type DrawerCloseAction = "close" | "commit-and-close" | "confirm-discard";
+
+/**
+ * Autosave means closing commits a pending edit. Only an edit whose own field
+ * save just failed would be lost silently, so only that case asks first. A
+ * page-wide action error (a failed snooze or trash) is not a reason to drop it.
+ */
+export function drawerCloseAction(state: {
+  dirty: boolean;
+  fieldSaveFailed: boolean;
+}): DrawerCloseAction {
+  if (!state.dirty) {
+    return "close";
+  }
+  return state.fieldSaveFailed ? "confirm-discard" : "commit-and-close";
+}
+
+export interface DrawerStatusInput {
+  saving: boolean;
+  snoozeBusy: boolean;
+  /** The drawer's own last field save failed. */
+  fieldSaveFailed: boolean;
+  /** The drawer's own last snooze failed (not a conflict). */
+  snoozeFailed: boolean;
+  snoozeConflict: boolean;
+  /** The page-wide action error, whatever action set it. */
+  error: string | null;
+  savedOnce: boolean;
+}
+
+export interface DrawerStatus {
+  key: MessageKey;
+  params?: MessageParams;
+  problem: boolean;
+}
+
+/** One quiet status line; each failure is named by the action that failed. */
+export function drawerStatus(input: DrawerStatusInput): DrawerStatus {
+  if (input.snoozeBusy) {
+    return { key: "ideas.snooze.busy", problem: false };
+  }
+  if (input.saving) {
+    return { key: "ideas.saving", problem: false };
+  }
+  const error = input.error ?? "";
+  if (input.fieldSaveFailed) {
+    return { key: "ideas.saveFailed", params: { error }, problem: true };
+  }
+  if (input.snoozeFailed) {
+    return { key: "ideas.snoozeFailed", params: { error }, problem: true };
+  }
+  if (input.snoozeConflict) {
+    return { key: "ideas.snooze.conflict", problem: true };
+  }
+  if (input.error) {
+    return { key: "ideas.actionFailed", params: { error }, problem: true };
+  }
+  return input.savedOnce
+    ? { key: "ideas.saved", problem: false }
+    : { key: "ideas.autosave", problem: false };
+}
+
+/**
+ * After a snooze, the due fields come from the snoozed idea. Other unsaved
+ * fields stay, so a later commit sends them but can no longer revert the due.
+ */
+export function applySnoozedDue(draft: IdeaDraft, snoozed: Idea): IdeaDraft {
+  const due = toIdeaDraft(snoozed);
+  return { ...draft, dueDate: due.dueDate, dueTime: due.dueTime };
+}

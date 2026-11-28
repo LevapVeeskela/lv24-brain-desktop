@@ -128,6 +128,16 @@ describe("IdeasCalendar", () => {
     expect(html).toContain('data-testid="ideas-calendar-chip-high-icon"');
   });
 
+  it("advertises Alt+arrow reschedule and has a polite move announcer", () => {
+    const html = renderCalendar();
+    expect(html).toContain(
+      'aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"',
+    );
+    expect(html).toContain('data-testid="ideas-calendar-announcer"');
+    expect(html).toMatch(/data-testid="ideas-calendar-announcer"[^>]*aria-live="polite"|aria-live="polite"[^>]*data-testid="ideas-calendar-announcer"/);
+    expect(html).toMatch(/press (Alt|Option)\+arrows on it/);
+  });
+
   it("offers an explicit add button per day", () => {
     const html = renderCalendar([]);
     expect((html.match(/data-testid="ideas-calendar-day-add"/g) ?? []).length).toBe(42);

@@ -60,6 +60,8 @@
   --motion-progress: 700ms;
   --z-drawer: 30;
   --z-toast: 40;
+  /* The drawer footer's height; toasts lift by it while a drawer is open. */
+  --idea-drawer-footer-min: calc(var(--control-min) + 2 * var(--space-5));
   --layer-feedback: var(--z-toast);
   --layer-skip: 100;
   --control-check: 24px;
@@ -2719,6 +2721,7 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 
 .idea-drawer-footer {
   position: relative;
+  min-height: var(--idea-drawer-footer-min);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2726,6 +2729,17 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border);
   background: var(--surface);
+}
+
+/* Toasts stay above the drawer layer but never cover its footer actions. */
+body.has-idea-drawer .feedback-channel {
+  bottom: calc(var(--idea-drawer-footer-min) + var(--space-3));
+}
+
+@media (max-width: 480px) {
+  body.has-idea-drawer .feedback-channel {
+    bottom: calc(2 * var(--idea-drawer-footer-min) + var(--space-3));
+  }
 }
 
 .idea-drawer-status {

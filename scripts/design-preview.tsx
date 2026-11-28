@@ -281,6 +281,12 @@ async function ideasApi(method: string, path: string, search: URLSearchParams, r
       ...(status ? { status } : {}),
       ...(typeof body.title === "string" ? { title: body.title } : {}),
       ...(typeof body.completion_note === "string" ? { completionNote: body.completion_note } : {}),
+      // Calendar reschedule and drawer due/reminder edits.
+      ...("due_date" in body ? { dueDate: typeof body.due_date === "string" ? body.due_date : null } : {}),
+      ...("due_at" in body ? { dueAt: typeof body.due_at === "string" ? body.due_at : null } : {}),
+      ...("remind_before_minutes" in body
+        ? { remindBeforeMinutes: typeof body.remind_before_minutes === "number" ? body.remind_before_minutes : null }
+        : {}),
     });
     return response({ idea: ideaWire(idea) });
   }

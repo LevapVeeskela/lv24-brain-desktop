@@ -40,6 +40,11 @@ import {
   toIdeaDraft,
   type IdeaDraft,
 } from "../model/draft";
+import {
+  applySnoozedDue,
+  drawerCloseAction,
+  drawerStatus,
+} from "../model/drawer";
 import { ideaSourceText } from "../model/format";
 import { snoozeChoices, type IdeaSnoozeResult } from "../model/snooze";
 import { IDEA_PRIORITY_LABEL_KEYS, IDEA_STATUS_LABEL_KEYS } from "./labels";
@@ -112,6 +117,9 @@ export function IdeaDrawer({
   const [snoozeBusy, setSnoozeBusy] = useState(false);
   const [snoozeText, setSnoozeText] = useState("");
   const [snoozeConflict, setSnoozeConflict] = useState(false);
+  /** Own outcomes; `error` is page-wide and may come from another action. */
+  const [fieldSaveFailed, setFieldSaveFailed] = useState(false);
+  const [snoozeFailed, setSnoozeFailed] = useState(false);
   const dirty = draftIsDirty(draft, idea, pendingDraft);
   const source = ideaSourceText(idea);
   const choices = onSnooze ? snoozeChoices(idea) : [];
@@ -150,6 +158,26 @@ export function IdeaDrawer({
     return () => restoreFocusIfConnected(target);
   }, []);
 
+  // Toasts must not cover the footer: the channel lifts while a drawer is open.
+  useEffect(() => {
+    document.body.classList.add("has-idea-drawer");
+    return () => document.body.classList.remove("has-idea-drawer");
+  }, []);
+
+  // The snooze menu closes on a pointer press outside it.
+  useEffect(() => {
+    if (!snoozeOpen) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!snoozeRef.current?.contains(event.target as Node | null)) {
+        setSnoozeOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [snoozeOpen]);
+
   const update = (patch: Partial<IdeaDraft>): void => {
     setDraft((current) => ({ ...current, ...patch }));
   };
@@ -162,6 +190,7 @@ export function IdeaDrawer({
     );
     void Promise.resolve(onSave(patch)).then((ok) => {
       savesInFlight.current = Math.max(0, savesInFlight.current - 1);
+      setFieldSaveFailed(!ok);
       if (!ok) {
         setPendingDraft(null);
         return;
@@ -195,14 +224,13 @@ export function IdeaDrawer({
     send(patch);
   };
 
-  // Autosave means closing keeps a pending edit. Only an edit whose save just
-  // failed would be lost silently, so that case still asks first.
   const requestClose = (): void => {
-    if (dirty && error) {
+    const action = drawerCloseAction({ dirty, fieldSaveFailed });
+    if (action === "confirm-discard") {
       setDiscardOpen(true);
       return;
     }
-    if (dirty) {
+    if (action === "commit-and-close") {
       commitAll();
     }
     onClose();
@@ -228,17 +256,26 @@ export function IdeaDrawer({
     }
     setSnoozeBusy(true);
     setSnoozeConflict(false);
+    setSnoozeFailed(false);
     const result = await onSnooze(phrase);
     setSnoozeBusy(false);
-    if (result === "ok") {
+    if (result.status === "ok") {
+      // Take the snoozed due into the draft so closing (commitAll) cannot
+      // resend a stale due from an earlier failed field save.
+      const snoozed = result.idea;
+      setDraft((current) => applySnoozedDue(current, snoozed));
+      setPendingDraft((current) =>
+        current ? applySnoozedDue(current, snoozed) : current,
+      );
       setSnoozeText("");
       closeSnoozeMenu();
       notify(t("ideas.snooze.done", { title: idea.title }), "success");
       return;
     }
-    // A conflict refetched the idea: say so quietly. Other failures arrive
-    // through `error` and the same status line.
-    setSnoozeConflict(result === "conflict");
+    // A conflict refetched the idea: say so quietly. A failure keeps its own
+    // text; the reason arrives through `error`.
+    setSnoozeConflict(result.status === "conflict");
+    setSnoozeFailed(result.status === "error");
   };
 
   const onSnoozeSubmit = (event: FormEvent<HTMLFormElement>): void => {
@@ -284,20 +321,17 @@ export function IdeaDrawer({
     }
   };
 
-  const statusText = (): string => {
-    if (saving || snoozeBusy) {
-      return snoozeBusy ? t("ideas.snooze.busy") : t("ideas.saving");
-    }
-    if (error) {
-      return t("ideas.saveFailed", { error });
-    }
-    if (snoozeConflict) {
-      return t("ideas.snooze.conflict");
-    }
-    return savedOnce ? t("ideas.saved") : t("ideas.autosave");
-  };
+  const status = drawerStatus({
+    saving,
+    snoozeBusy,
+    fieldSaveFailed,
+    snoozeFailed,
+    snoozeConflict,
+    error,
+    savedOnce,
+  });
   const statusClasses = ["idea-drawer-status", "small"];
-  statusClasses.push(error || snoozeConflict ? "is-problem" : "muted");
+  statusClasses.push(status.problem ? "is-problem" : "muted");
 
   return (
     <>
@@ -541,7 +575,7 @@ export function IdeaDrawer({
             role="status"
             data-testid="idea-drawer-status"
           >
-            {statusText()}
+            {t(status.key, status.params)}
           </span>
           {showSnooze ? (
             <div className="idea-snooze" ref={snoozeRef}>

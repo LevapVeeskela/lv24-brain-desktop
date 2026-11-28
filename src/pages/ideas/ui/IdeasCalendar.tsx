@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useReducer,
   useRef,
@@ -24,20 +25,31 @@ import {
   groupCalendarWeeks,
   IDLE_CALENDAR_DRAG,
   isCalendarNavigationKey,
+  movedChipLanded,
   prioritizeCalendarEntries,
   reschedulePatch,
   rescheduleKeyTarget,
+  rescheduleModifierKey,
   shiftCalendarMonth,
   weekdayLabels,
   type CalendarAgendaKey,
   type CalendarDay,
   type CalendarEntry,
+  type CalendarMove,
 } from "../model/calendar";
 import {
   formatIdeaDue,
   localDateKey,
   parseLocalDateKey,
 } from "../model/format";
+
+/** ARIA names the modifier Alt on every platform (Option on macOS). */
+const RESCHEDULE_SHORTCUTS =
+  "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown";
+
+function platformName(): string | undefined {
+  return typeof navigator === "undefined" ? undefined : navigator.platform;
+}
 
 const agendaKeys: Record<CalendarAgendaKey, MessageKey> = {
   overdue: "ideas.calendar.agenda.overdue",
@@ -75,10 +87,10 @@ export function IdeasCalendar({
   const [expandedDays, setExpandedDays] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [recentMove, setRecentMove] = useState<{
-    ideaId: string;
-    dayKey: string;
-  } | null>(null);
+  const [recentMove, setRecentMove] = useState<CalendarMove | null>(null);
+  /** A keyboard move whose chip should take focus once it lands. */
+  const [pendingFocus, setPendingFocus] = useState<CalendarMove | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const gridRef = useRef<HTMLDivElement>(null);
   const agendaTitleId = useId();
 
@@ -104,6 +116,28 @@ export function IdeasCalendar({
         ?.focus();
     });
   };
+
+  // The chip remounts in its new cell only after the save lands; focus it then
+  // so a second Alt+arrow keeps working. Until it lands focus stays put.
+  useEffect(() => {
+    if (!pendingFocus || !movedChipLanded(days, pendingFocus)) {
+      return;
+    }
+    const move = pendingFocus;
+    setPendingFocus(null);
+    if (typeof requestAnimationFrame !== "function") {
+      return;
+    }
+    requestAnimationFrame(() => {
+      const cell = gridRef.current?.querySelector<HTMLElement>(
+        `[data-date-key="${move.dayKey}"]`,
+      );
+      const chip = cell?.querySelector<HTMLElement>(
+        `[data-idea-id="${move.ideaId}"]`,
+      );
+      (chip ?? cell)?.focus();
+    });
+  }, [days, pendingFocus]);
 
   const goToMonth = (delta: number): void => {
     const next = shiftCalendarMonth(month, delta);
@@ -163,6 +197,11 @@ export function IdeasCalendar({
     const patch = reschedulePatch(idea, dayKey);
     if (patch) {
       setRecentMove({ ideaId: idea.id, dayKey });
+      setAnnouncement(
+        t("ideas.calendar.moved", {
+          date: formatCalendarDate(dayKey, locale),
+        }),
+      );
       onReschedule(idea.id, patch);
     }
   };
@@ -188,6 +227,7 @@ export function IdeasCalendar({
       setMonth(calendarMonth(targetDay));
     }
     setFocusKey(target);
+    setPendingFocus({ ideaId: entry.idea.id, dayKey: target });
   };
 
   const chipLabel = (entry: CalendarEntry): string => {
@@ -370,6 +410,8 @@ export function IdeasCalendar({
                         draggable
                         title={formatIdeaDue(entry.idea, locale) ?? entry.idea.title}
                         aria-label={chipLabel(entry)}
+                        aria-keyshortcuts={RESCHEDULE_SHORTCUTS}
+                        data-idea-id={entry.idea.id}
                         data-testid="ideas-calendar-chip"
                         onKeyDown={(event) =>
                           handleChipKeyDown(event, entry, day)
@@ -457,7 +499,17 @@ export function IdeasCalendar({
         ))}
       </div>
       <p className="muted small calendar-hint">
-        {t("ideas.calendar.hint")}
+        {t("ideas.calendar.hint", {
+          key: rescheduleModifierKey(platformName()),
+        })}
+      </p>
+      <p
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        data-testid="ideas-calendar-announcer"
+      >
+        {announcement}
       </p>
 
       <section

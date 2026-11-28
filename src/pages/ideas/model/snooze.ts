@@ -1,8 +1,14 @@
 import { isClosedIdeaStatus, type Idea } from "@/entities/ideas/model/types";
 import type { MessageKey } from "@/shared/i18n";
 
-/** What a snooze request ended with; a conflict means the idea was refetched. */
-export type IdeaSnoozeResult = "ok" | "conflict" | "error";
+/**
+ * What a snooze request ended with. "ok" carries the snoozed idea so the drawer
+ * can re-seed its due fields; a conflict means the idea was refetched.
+ */
+export type IdeaSnoozeResult =
+  | { status: "ok"; idea: Idea }
+  | { status: "conflict" }
+  | { status: "error" };
 
 export interface IdeaSnoozeChoice {
   /** The phrase sent as `until`, in the engine's `ParseIdeaUntil` grammar. */

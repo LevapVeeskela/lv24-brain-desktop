@@ -534,7 +534,7 @@ export class IdeasStore {
     const snooze = this.source.snooze?.bind(this.source);
     const current = this.items.find((idea) => idea.id === ideaId);
     if (!snooze || !current || !until.trim()) {
-      return "error";
+      return { status: "error" };
     }
     this.refreshNow();
     runInAction(() => {
@@ -548,16 +548,16 @@ export class IdeasStore {
         this.replace(saved);
       });
       await this.refresh();
-      return "ok";
+      return { status: "ok", idea: saved };
     } catch (cause) {
       if (cause instanceof LocalApiError && cause.status === 409) {
         await this.refresh();
-        return "conflict";
+        return { status: "conflict" };
       }
       runInAction(() => {
         this.actionError = errorMessage(cause);
       });
-      return "error";
+      return { status: "error" };
     } finally {
       runInAction(() => {
         this.action = null;

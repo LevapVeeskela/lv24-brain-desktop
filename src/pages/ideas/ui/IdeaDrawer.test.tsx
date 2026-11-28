@@ -20,7 +20,7 @@ function renderDrawer(index: number, overrides: { error?: string | null } = {}) 
       saving={false}
       error={overrides.error ?? null}
       onSave={() => undefined}
-      onSnooze={async () => "ok" as const}
+      onSnooze={async () => ({ status: "error" as const })}
       onTrash={() => undefined}
       onClose={() => undefined}
     />,
@@ -63,11 +63,13 @@ describe("IdeaDrawer", () => {
     expect(html).toContain("Remind"); // the label, even without a lead
   });
 
-  it("shows a save error once, as a quiet inline status", () => {
+  it("shows an action error once, as a quiet inline status", () => {
+    // Without a failed field save of its own the drawer does not call it a
+    // save failure (see drawer.test for the per-action wording).
     const html = renderDrawer(1, { error: "write failed" });
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain('class="notice');
-    expect(html).toContain("Couldn&#x27;t save: write failed");
+    expect(html).toContain("Action failed: write failed");
     expect((html.match(/write failed/g) ?? []).length).toBe(1);
   });
 
@@ -106,6 +108,8 @@ describe("IdeaDrawer", () => {
     expect(html).toContain('data-until="tomorrow"');
     expect(html).toContain('data-until="next week"');
     expect(html).toContain('data-testid="idea-drawer-snooze-custom-input"');
+    // The custom field's submit differs from the footer "Snooze" toggle.
+    expect(html).toMatch(/data-testid="idea-drawer-snooze-apply-btn"[^>]*>Apply</);
   });
 
   it("hides snooze on done and dropped ideas", () => {

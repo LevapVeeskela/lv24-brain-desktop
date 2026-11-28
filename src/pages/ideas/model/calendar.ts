@@ -367,6 +367,31 @@ export function reschedulePatch(
   return null;
 }
 
+export interface CalendarMove {
+  ideaId: string;
+  dayKey: string;
+}
+
+/**
+ * True once the moved idea is on its target day. A keyboard move waits for
+ * the save to land, because the chip remounts in the new cell only then; the
+ * caller focuses it at that point.
+ */
+export function movedChipLanded(
+  days: readonly CalendarDay[],
+  move: CalendarMove,
+): boolean {
+  const day = days.find((item) => item.key === move.dayKey);
+  return Boolean(day?.entries.some((entry) => entry.idea.id === move.ideaId));
+}
+
+/** macOS calls the Alt key Option; the hint names the key the user sees. */
+export function rescheduleModifierKey(
+  platform: string | undefined,
+): "Alt" | "Option" {
+  return platform && /^mac/i.test(platform) ? "Option" : "Alt";
+}
+
 export interface CalendarDragState {
   ideaId: string | null;
   fromKey: string | null;
