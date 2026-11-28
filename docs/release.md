@@ -95,10 +95,12 @@ The toast checks need an installed build (the plugin sets the AppUserModelID onl
    the monitor under the mouse and stays; type `Call the dentist tomorrow 9:00`, Enter, expect
    "Captured" and a new idea due tomorrow 09:00 with source `desktop`. Esc and clicking another
    app hide the bar. With the engine stopped, Enter shows "Not saved" and keeps the text.
-8. **Hotkey conflict.** Bind `Ctrl+Shift+K` in another tool, enter it in Settings and Apply:
-   a red "already used" message appears and the toggle turns off. `Shift+K` asks for a modifier,
-   `Ctrl+Alt` and an empty field are invalid. A restart while another app owns the shortcut shows
-   the conflict and keeps the toggle off.
+8. **Hotkey conflict.** With `Ctrl+Alt+Space` on, bind `Ctrl+Shift+K` in another tool, enter it
+   in Settings and Apply: a red "already used" message says `Ctrl+Alt+Space` stays active, the
+   toggle stays on and `Ctrl+Alt+Space` still opens the bar. `Shift+K` asks for a modifier,
+   `Ctrl+Alt` and an empty field are invalid. A restart while another app owns the saved shortcut
+   shows the conflict with the toggle off but keeps `captureEnabled: true` in `settings.json`;
+   Apply (or the next start, once the other app lets go) registers it again.
 9. **Turning off with an invalid field.** Type `Shift+` (error shown), then switch the toggle off:
    it turns off, the hotkey stops working and, after a restart, the field shows the last valid
    shortcut. While changing the shortcut, keep pressing `Ctrl+Alt+Space`: the app never freezes.
