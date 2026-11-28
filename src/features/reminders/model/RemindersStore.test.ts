@@ -139,6 +139,32 @@ describe("RemindersStore", () => {
     expect(store.fallbacks[1]?.allDay).toBe(true);
   });
 
+  it("drops a toast-snoozed idea's banners on ideas-changed", async () => {
+    const { events, store } = harness({
+      fallbacks: vi.fn(async () => [timedFallback, allDayFallback]),
+    });
+    await store.start();
+
+    events.get("ideas-changed")?.({ ideaId: "idea-a", confirmDone: false });
+
+    expect(store.fallbacks.map((item) => item.key)).toEqual([allDayFallback.key]);
+  });
+
+  it("re-reads the banners when hideTitles is turned on", async () => {
+    const fallbacks = vi
+      .fn<RemindersApi["fallbacks"]>()
+      .mockResolvedValueOnce([timedFallback])
+      .mockResolvedValueOnce([{ ...timedFallback, title: null }]);
+    const { store } = harness({ fallbacks });
+    await store.start();
+    expect(store.fallbacks[0]?.title).toBe("Fix the footer");
+
+    await store.save({ hideTitles: true });
+    await vi.waitFor(() => expect(store.fallbacks[0]?.title).toBeNull());
+    expect(fallbacks).toHaveBeenCalledTimes(2);
+    expect(store.fallbacks).toHaveLength(1);
+  });
+
   it("drops a malformed fallback payload", async () => {
     const { events, store } = harness();
     await store.start();

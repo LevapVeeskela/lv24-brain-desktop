@@ -88,7 +88,7 @@ export class RemindersStore {
       this.deps.listen("ideas-focus", (payload) => this.applyFocus(payload)),
       this.deps.listen("ideas-missed", (payload) => this.applyMissed(payload)),
       this.deps.listen("ideas-reminder", (payload) => this.applyFallback(payload)),
-      this.deps.listen("ideas-changed", () => this.notifyIdeasChanged()),
+      this.deps.listen("ideas-changed", (payload) => this.applyIdeasChanged(payload)),
     ];
     const results = await Promise.allSettled(subscriptions);
     for (const result of results) {
@@ -99,11 +99,15 @@ export class RemindersStore {
     await Promise.all([this.load(), this.loadFallbacks()]);
   }
 
-  /** Reads the fallbacks Rust kept, e.g. after a webview reload. */
+  /**
+   * Replaces the banners with the list Rust keeps: after a webview reload, or
+   * once hideTitles is on so titles already on screen are dropped.
+   */
   async loadFallbacks(): Promise<void> {
     try {
       const listed = await this.deps.api.fallbacks();
       runInAction(() => {
+        this.fallbacks = [];
         for (const entry of listed) {
           this.applyFallback(entry);
         }
@@ -161,6 +165,10 @@ export class RemindersStore {
       runInAction(() => {
         this.applyStatus(status);
       });
+      if (status.settings.hideTitles) {
+        // Rust strips stored titles when listing; re-read the banners.
+        void this.loadFallbacks();
+      }
     } catch (cause) {
       runInAction(() => {
         this.error = errorMessage(cause);
@@ -319,6 +327,18 @@ export class RemindersStore {
     for (const entry of cleared) {
       void this.deps.api.dismissFallback(entry.key).catch(() => undefined);
     }
+  }
+
+  /**
+   * A toast snooze changed an idea: Rust already cleared its banners, so
+   * drop them here too, then let subscribers refresh.
+   */
+  applyIdeasChanged(payload: unknown): void {
+    const { ideaId } = readFocusEvent(payload);
+    if (ideaId) {
+      this.fallbacks = this.fallbacks.filter((entry) => entry.ideaId !== ideaId);
+    }
+    this.notifyIdeasChanged();
   }
 
   private notifyIdeasChanged(): void {

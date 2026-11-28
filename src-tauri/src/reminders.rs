@@ -1186,6 +1186,11 @@ pub enum Delivery {
     InApp(String),
 }
 
+/// Known limitation (Windows desktop): the pinned notification plugin always
+/// reports `Granted` and shows the toast on a background thread that drops a
+/// WinRT `show()` error, so `notify` returns `Ok` even when the OS blocks the
+/// toast. `InApp` is then never chosen there and no fallback banner appears;
+/// detecting a blocked toast (e.g. `ToastNotifier.Setting`) is a follow-up.
 fn deliver(notifier: &dyn Notifier, toast: &Toast) -> Delivery {
     if notifier.permission() == PermissionState::Denied {
         return Delivery::InApp("notifications are blocked".to_string());
