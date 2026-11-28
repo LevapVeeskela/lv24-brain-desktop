@@ -28,6 +28,11 @@ pub const NOTES_TITLE: &str = "Notes · LV24 Brain";
 pub const DEFAULT_SIZE: (f64, f64) = (420.0, 520.0);
 /// Logical pixels.
 pub const MIN_SIZE: (f64, f64) = (320.0, 360.0);
+/// Logical pixels a saved window may stick out of the work area. Windows 10/11
+/// report the outer position including the invisible resize border (about
+/// 7-8 px), so a window snapped to an edge sits just outside the work area and
+/// must not be moved on the next start.
+pub const BORDER_TOLERANCE: f64 = 8.0;
 pub const MAX_CONTEXT_LEN: usize = 200;
 const MAX_ID_LEN: usize = 128;
 /// Engine rule for project ids (`fsstore` `validProjectID`).
@@ -166,11 +171,17 @@ pub fn clamp_geometry(saved: NotesGeometry, monitors: &[MonitorArea]) -> Option<
         .map(|(_, monitor)| monitor)?;
     let width = fit(saved.width, MIN_SIZE.0, monitor.scale, monitor.width);
     let height = fit(saved.height, MIN_SIZE.1, monitor.scale, monitor.height);
-    let max_x = i64::from(monitor.x) + i64::from(monitor.width) - i64::from(width);
-    let max_y = i64::from(monitor.y) + i64::from(monitor.height) - i64::from(height);
+    let border = (BORDER_TOLERANCE * monitor.scale).round() as i64;
+    let span = |start: i32, available: u32, size: u32| {
+        let min = i64::from(start) - border;
+        let max = i64::from(start) + i64::from(available) - i64::from(size) + border;
+        (min, max)
+    };
+    let (min_x, max_x) = span(monitor.x, monitor.width, width);
+    let (min_y, max_y) = span(monitor.y, monitor.height, height);
     Some(NotesGeometry {
-        x: clamp_i32(saved.x, monitor.x, max_x),
-        y: clamp_i32(saved.y, monitor.y, max_y),
+        x: clamp_i64(saved.x, min_x, max_x),
+        y: clamp_i64(saved.y, min_y, max_y),
         width,
         height,
     })
@@ -192,9 +203,10 @@ fn fit(value: u32, logical_min: f64, scale: f64, available: u32) -> u32 {
     value.max(min).min(available)
 }
 
-fn clamp_i32(value: i32, min: i32, max: i64) -> i32 {
-    let max = max.max(i64::from(min));
-    i64::from(value).clamp(i64::from(min), max) as i32
+fn clamp_i64(value: i32, min: i64, max: i64) -> i32 {
+    let max = max.max(min);
+    let clamped = i64::from(value).clamp(min, max);
+    i32::try_from(clamped).unwrap_or(value)
 }
 
 /// What opening the window needs from the platform; faked in tests.
@@ -615,11 +627,35 @@ mod tests {
         let monitors = [monitor(0, 0, 1920, 1040)];
         assert_eq!(
             clamp_geometry(geometry(1800, -20, 420, 520), &monitors),
-            Some(geometry(1500, 0, 420, 520))
+            Some(geometry(1508, -8, 420, 520)),
+            "pulled back to the border tolerance"
         );
         assert_eq!(
             clamp_geometry(geometry(10, 10, 4000, 3000), &monitors),
-            Some(geometry(0, 0, 1920, 1040))
+            Some(geometry(8, 8, 1920, 1040))
+        );
+    }
+
+    #[test]
+    fn a_window_snapped_to_an_edge_is_not_moved() {
+        // Windows reports the outer position with the ~7 px invisible border.
+        let monitors = [monitor(0, 0, 1920, 1040)];
+        let left_half = geometry(-7, 0, 974, 1047);
+        let clamped = clamp_geometry(left_half, &monitors).unwrap();
+        assert_eq!((clamped.x, clamped.y), (-7, 0));
+        let right_half = geometry(953, 0, 974, 1040);
+        assert_eq!(clamp_geometry(right_half, &monitors), Some(right_half));
+        let bottom_right = geometry(1507, 527, 420, 520);
+        assert_eq!(clamp_geometry(bottom_right, &monitors), Some(bottom_right));
+
+        // At 150 % the tolerance scales to 12 physical px.
+        let mut hidpi = monitor(0, 0, 2880, 1560);
+        hidpi.scale = 1.5;
+        let snapped = geometry(-11, -11, 900, 900);
+        assert_eq!(clamp_geometry(snapped, &[hidpi]), Some(snapped));
+        assert_eq!(
+            clamp_geometry(geometry(-40, 0, 900, 900), &[hidpi]),
+            Some(geometry(-12, 0, 900, 900))
         );
     }
 
