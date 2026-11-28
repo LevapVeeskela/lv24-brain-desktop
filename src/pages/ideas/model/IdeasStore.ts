@@ -87,6 +87,8 @@ export class IdeasStore {
   actionError: string | null = null;
   lastTrashed: Idea | null = null;
   lastCompleted: Idea | null = null;
+  /** Opening an idea outside the loaded list failed; the page toasts it. */
+  openError: string | null = null;
   /** Observable clock snapshot; computeds refresh when this changes. */
   nowAt = 0;
 
@@ -98,6 +100,11 @@ export class IdeasStore {
   private inFlight: Promise<void> | null = null;
   private saveChain: Promise<unknown> = Promise.resolve();
   private clockTimer: ReturnType<typeof setInterval> | null = null;
+  /**
+   * Ideas fetched by id because the capped list did not include them (the
+   * review can reach them). A refresh keeps them until the list has them.
+   */
+  private detachedIds = new Set<string>();
 
   constructor(source: IdeasSource = ideasApi, options: IdeasStoreOptions = {}) {
     this.source = source;
@@ -298,9 +305,13 @@ export class IdeasStore {
     this.cursorId = list[next].id;
   }
 
-  openDrawer(ideaId: string): void {
+  /**
+   * Opens the drawer. An id outside the loaded list (beyond the cap, reached
+   * from the review) is fetched first; a failed read sets `openError`.
+   */
+  openDrawer(ideaId: string): Promise<void> {
     if (!this.items.some((idea) => idea.id === ideaId)) {
-      return;
+      return this.openDetached(ideaId, ++this.detailToken);
     }
     this.drawerId = ideaId;
     this.cursorId = ideaId;
@@ -308,6 +319,31 @@ export class IdeasStore {
     // List rows omit the body; the detail read fills it before the drawer is
     // used for editing.
     void this.loadDetail(ideaId, ++this.detailToken);
+    return Promise.resolve();
+  }
+
+  private async openDetached(ideaId: string, token: number): Promise<void> {
+    this.openError = null;
+    try {
+      const idea = await this.source.get(ideaId);
+      if (token !== this.detailToken) {
+        return;
+      }
+      runInAction(() => {
+        this.detachedIds.add(idea.id);
+        this.replace(idea);
+        this.drawerId = idea.id;
+        this.cursorId = idea.id;
+        this.actionError = null;
+      });
+    } catch (cause) {
+      if (token !== this.detailToken) {
+        return;
+      }
+      runInAction(() => {
+        this.openError = errorMessage(cause);
+      });
+    }
   }
 
   closeDrawer(): void {
@@ -497,7 +533,7 @@ export class IdeasStore {
       return Promise.resolve({ status: "error", message: "empty patch" });
     }
     const task = this.saveChain.then(() =>
-      this.performSave(ideaId, patch, options.silent === true),
+      this.performSave(ideaId, patch, options),
     );
     this.saveChain = task.then(
       () => undefined,
@@ -509,8 +545,9 @@ export class IdeasStore {
   private async performSave(
     ideaId: string,
     patch: IdeaUpdateInput,
-    silent: boolean,
+    options: IdeaActionOptions,
   ): Promise<IdeaWriteOutcome> {
+    const silent = options.silent === true;
     this.refreshNow();
     runInAction(() => {
       this.action = "save";
@@ -527,7 +564,9 @@ export class IdeasStore {
       runInAction(() => {
         this.replace(saved);
       });
-      await this.refresh();
+      if (options.refresh !== false) {
+        await this.refresh();
+      }
       return { status: "ok", idea: saved };
     } catch (cause) {
       const message = errorMessage(cause);
@@ -572,9 +611,9 @@ export class IdeasStore {
   ): Promise<IdeaSnoozeResult> {
     const snooze = this.source.snooze?.bind(this.source);
     const current = this.items.find((idea) => idea.id === ideaId);
-    // The review can hold a row the capped list did not load; it passes the
-    // revision it read so the CAS guard still applies.
-    const revision = current?.updatedAt ?? options.revision;
+    // The review passes the revision it showed: CAS checks what the user saw,
+    // and it also covers a row the capped list did not load.
+    const revision = options.revision ?? current?.updatedAt;
     const silent = options.silent === true;
     if (!snooze || !revision || !until.trim()) {
       return { status: "error" };
@@ -592,7 +631,9 @@ export class IdeasStore {
       runInAction(() => {
         this.replace(saved);
       });
-      await this.refresh();
+      if (options.refresh !== false) {
+        await this.refresh();
+      }
       return { status: "ok", idea: saved };
     } catch (cause) {
       if (cause instanceof LocalApiError && cause.status === 409) {
@@ -627,6 +668,7 @@ export class IdeasStore {
     if (!current) {
       return false;
     }
+    this.detachedIds.delete(ideaId);
     runInAction(() => {
       this.action = "trash";
       this.actionId = ideaId;
@@ -709,6 +751,7 @@ export class IdeasStore {
     this.error = null;
     this.actionError = null;
     this.quickAddError = null;
+    this.openError = null;
   }
 
   private replace(idea: Idea): void {
@@ -804,13 +847,21 @@ export class IdeasStore {
             ? { ...idea, body: openDetail.body }
             : idea,
         );
-        this.items = rows;
+        // Ideas opened by id beyond the cap stay until the list includes them.
+        const listed = new Set(rows.map((idea) => idea.id));
+        for (const id of listed) {
+          this.detachedIds.delete(id);
+        }
+        const detached = this.items.filter(
+          (idea) => this.detachedIds.has(idea.id) && !listed.has(idea.id),
+        );
+        this.items = [...rows, ...detached];
         this.problems = result.problems;
         this.total = result.total ?? result.ideas.length;
         this.loaded = true;
         // A refresh after a mutation must not move the selection; only a row
         // that truly vanished (trash, another writer) clears the cursor.
-        const ids = new Set(rows.map((idea) => idea.id));
+        const ids = new Set(this.items.map((idea) => idea.id));
         if (this.drawerId !== null && !ids.has(this.drawerId)) {
           this.drawerId = null;
         }

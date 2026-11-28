@@ -90,6 +90,8 @@ export interface ReviewOutcome {
 
 /** The writes the review needs; `IdeasStore` implements both on its save chain. */
 export interface ReviewWriter {
+  /** One list refresh after a batch; each write skips its own. */
+  refresh(): Promise<void>;
   snooze(
     id: string,
     until: string,
@@ -158,12 +160,17 @@ export function reviewOutcomeMessage(
         : t("ideas.review.batchDone", { count: outcome.succeeded });
     return { variant: "success", message };
   }
-  const errors = outcome.failures
-    .map((failure) =>
-      t("ideas.review.failure", {
-        title: failure.title,
-        error: failure.conflict ? t("ideas.snooze.conflict") : failure.message,
-      }),
+  // Identical errors collapse into one clause: "“A”, “B”: locked".
+  const groups = new Map<string, string[]>();
+  for (const failure of outcome.failures) {
+    const error = failure.conflict ? t("ideas.snooze.conflict") : failure.message;
+    const titles = groups.get(error) ?? [];
+    titles.push(t("ideas.review.quotedTitle", { title: failure.title }));
+    groups.set(error, titles);
+  }
+  const errors = [...groups]
+    .map(([error, titles]) =>
+      t("ideas.review.failure", { titles: titles.join(", "), error }),
     )
     .join("; ");
   return {
@@ -354,6 +361,7 @@ export class IdeasReviewStore {
           failures.push({ id: idea.id, title: idea.title, ...failure });
         }
       }
+      await this.writer.refresh();
     } finally {
       runInAction(() => {
         this.selected = this.selected.filter((id) => !done.has(id));
@@ -378,6 +386,7 @@ export class IdeasReviewStore {
       if (action.kind === "snooze") {
         const result = await this.writer.snooze(idea.id, action.until, {
           silent: true,
+          refresh: false,
           revision: idea.updatedAt,
         });
         if (result.status === "ok") {
@@ -389,6 +398,7 @@ export class IdeasReviewStore {
       }
       const result = await this.writer.write(idea.id, patchFor(action), {
         silent: true,
+        refresh: false,
       });
       return result.status === "ok" ? null : { message: result.message };
     } catch (cause) {

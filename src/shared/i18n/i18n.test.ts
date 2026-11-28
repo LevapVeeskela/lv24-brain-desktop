@@ -48,7 +48,9 @@ describe("i18n", () => {
 
     for (const key of Object.keys(en) as Array<keyof typeof en>) {
       const source = en[key];
-      if (!latinWord.test(source) || intentional.has(source)) {
+      // Placeholder names are not prose: "{titles}: {error}" needs no translation.
+      const prose = source.replace(/\{\w+\}/g, "");
+      if (!latinWord.test(prose) || intentional.has(source)) {
         continue;
       }
       for (const [locale, dictionary] of [

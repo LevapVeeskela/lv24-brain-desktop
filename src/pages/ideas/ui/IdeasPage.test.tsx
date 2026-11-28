@@ -279,5 +279,8 @@ describe("IdeasPage", () => {
     expect(html).not.toContain('data-testid="ideas-group-list"');
     // The review shows its own problem notice; the list one would repeat it.
     expect(html).not.toContain('data-testid="ideas-problems"');
+    // List-only chrome: search, open/today badges and the truncation notice.
+    expect(html).not.toContain('data-testid="ideas-search-input"');
+    expect(html).not.toContain("5 open");
   });
 });

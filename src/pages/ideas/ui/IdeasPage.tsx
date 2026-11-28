@@ -211,6 +211,18 @@ export const IdeasPage = observer(function IdeasPage({
     return () => dismiss(id);
   }, [trashed, ideas, notify, dismiss, locale]);
 
+  const openError = ideas.openError;
+  useEffect(() => {
+    if (openError) {
+      notify(
+        t("ideas.openFailed", { error: openError }),
+        "error",
+        undefined,
+        ideas.dismissError,
+      );
+    }
+  }, [openError, ideas, notify, locale]);
+
   const actionError = ideas.actionError;
   useEffect(() => {
     // The open drawer renders its own error above its backdrop.
@@ -304,6 +316,10 @@ export const IdeasPage = observer(function IdeasPage({
       // The calendar owns arrows/Enter and the review has its own rows; list
       // actions would target an invisible cursor, so only capture, search and
       // Escape reach the page there.
+      // Review hides the search box; "/" has nothing to focus there.
+      if (ideas.view === "review" && command === "search") {
+        return;
+      }
       if (
         (ideas.view === "calendar" || ideas.view === "review") &&
         (command === "next" ||
@@ -453,6 +469,8 @@ export const IdeasPage = observer(function IdeasPage({
           </Select>
         </label>
 
+        {/* Search, counts and truncation describe the list, not the review. */}
+        {ideas.view === "review" ? null : (
         <div className="ideas-search">
           <label className="sr-only" htmlFor="ideas-search">
             {t("ideas.searchLabel")}
@@ -474,6 +492,9 @@ export const IdeasPage = observer(function IdeasPage({
           ) : null}
         </div>
 
+        )}
+
+        {ideas.view === "review" ? null : (
         <span className="idea-counts">
           <span className="idea-open-count">
             {t("ideas.openCount", { count: ideas.openCount })}
@@ -484,6 +505,7 @@ export const IdeasPage = observer(function IdeasPage({
             </span>
           ) : null}
         </span>
+        )}
       </div>
 
       <form
@@ -675,7 +697,7 @@ export const IdeasPage = observer(function IdeasPage({
         )}
       </div>
 
-      {ideas.truncated ? (
+      {ideas.truncated && ideas.view !== "review" ? (
         <Notice variant="warning">
           <span>
             {t("ideas.truncated", {

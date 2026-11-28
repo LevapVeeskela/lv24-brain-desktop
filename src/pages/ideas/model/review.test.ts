@@ -3,6 +3,7 @@ import type {
   Idea,
   IdeaReview,
   IdeaReviewRequest,
+  IdeasSource,
   IdeaUpdateInput,
 } from "@/entities/ideas/model/types";
 import { translate, type MessageKey, type MessageParams } from "@/shared/i18n";
@@ -17,6 +18,8 @@ import {
   reviewSections,
   type ReviewWriter,
 } from "./review";
+import { createFakeIdeasSource } from "../api/fakeIdeas";
+import { IdeasStore } from "./IdeasStore";
 
 const t = (key: MessageKey, params?: MessageParams): string =>
   translate("en", key, params);
@@ -65,7 +68,11 @@ function recordingWriter(failIds: Record<string, string> = {}) {
     await Promise.resolve();
     active -= 1;
   };
+  let refreshes = 0;
   const writer: ReviewWriter = {
+    async refresh() {
+      refreshes += 1;
+    },
     async snooze(id, until) {
       calls.push({ kind: "snooze", id, arg: until });
       await step();
@@ -83,7 +90,7 @@ function recordingWriter(failIds: Record<string, string> = {}) {
       return { status: "ok", idea: idea(id) };
     },
   };
-  return { writer, calls, maxActive: () => maxActive };
+  return { writer, calls, maxActive: () => maxActive, refreshes: () => refreshes };
 }
 
 function makeStore(
@@ -203,6 +210,7 @@ describe("IdeasReviewStore", () => {
       { kind: "snooze", id: "c", arg: "tomorrow" },
     ]);
     expect(rec.maxActive()).toBe(1);
+    expect(rec.refreshes()).toBe(1);
     expect(outcome).toEqual({ total: 3, succeeded: 3, failures: [] });
     expect(requests).toHaveLength(2);
     expect(store.selected).toEqual([]);
@@ -285,5 +293,80 @@ describe("IdeasReviewStore", () => {
         t,
       ),
     ).toEqual({ variant: "success", message: "Updated 4 ideas" });
+  });
+});
+
+describe("IdeasReviewStore with the real ideas store", () => {
+  it("a batch of N makes N writes and one list refresh", async () => {
+    const now = new Date(2026, 10, 27, 12, 0, 0, 0);
+    const rows = [idea("a"), idea("b"), idea("c")];
+    const source = createFakeIdeasSource({ now: () => now, ideas: rows });
+    let lists = 0;
+    const list = source.list.bind(source);
+    source.list = (filter) => {
+      lists += 1;
+      return list(filter);
+    };
+    let updates = 0;
+    const update = source.update.bind(source);
+    source.update = (id, patch) => {
+      updates += 1;
+      return update(id, patch);
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    const store = new IdeasReviewStore(async () => reviewOf({ undated: rows }), ideas, {
+      storage: null,
+    });
+    await store.load();
+    store.selectAll();
+    const before = lists;
+
+    const outcome = await store.applyBulk({ kind: "someday" });
+    expect(outcome.succeeded).toBe(3);
+    expect(updates).toBe(3);
+    expect(lists).toBe(before + 1);
+  });
+
+  it("checks the snooze CAS against the revision shown in the review row", async () => {
+    const now = new Date(2026, 10, 27, 12, 0, 0, 0);
+    const listed = idea("a", { updatedAt: "2026-11-27T10:00:00Z", dueDate: "2026-11-27" });
+    const seen = { ...listed, updatedAt: "2026-11-01T09:00:00Z" };
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: [listed] });
+    const expected: Array<string | undefined> = [];
+    source.snooze = async (_id, _until, revision) => {
+      expected.push(revision);
+      return listed;
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    const store = new IdeasReviewStore(async () => reviewOf({ stale: [seen] }), ideas, {
+      storage: null,
+    });
+    await store.load();
+    await store.apply(["a"], { kind: "snooze", until: "tomorrow" });
+    expect(expected).toEqual(["2026-11-01T09:00:00Z"]);
+  });
+});
+
+describe("review outcome message", () => {
+  it("merges identical errors into one clause", () => {
+    const message = reviewOutcomeMessage(
+      {
+        total: 4,
+        succeeded: 1,
+        failures: [
+          { id: "a", title: "A", message: "locked" },
+          { id: "b", title: "B", message: "locked" },
+          { id: "c", title: "C", message: "gone" },
+        ],
+      },
+      { kind: "someday" },
+      t,
+    );
+    expect(message).toEqual({
+      variant: "error",
+      message: "Updated 1 of 4; 3 failed: “A”, “B”: locked; “C”: gone",
+    });
   });
 });

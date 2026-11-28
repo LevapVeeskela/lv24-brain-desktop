@@ -26,6 +26,7 @@ import {
   reviewOutcomeMessage,
   type IdeaReviewFetcher,
   type ReviewAction,
+  type ReviewOutcome,
   type ReviewSectionKey,
 } from "../model/review";
 import { snoozeChoices } from "../model/snooze";
@@ -266,13 +267,16 @@ export const IdeasReview = observer(function IdeasReview({
   const selectedIdeas = store.selectedIdeas;
   const bulkChoices = bulkSnoozeChoices(selectedIdeas);
 
-  const run = async (ids: string[], action: ReviewAction): Promise<void> => {
+  const run = async (
+    ids: string[],
+    action: ReviewAction,
+  ): Promise<ReviewOutcome> => {
     const outcome = await store.apply(ids, action);
-    if (outcome.total === 0) {
-      return;
+    if (outcome.total > 0) {
+      const { variant, message } = reviewOutcomeMessage(outcome, action, t);
+      notify(message, variant);
     }
-    const { variant, message } = reviewOutcomeMessage(outcome, action, t);
-    notify(message, variant);
+    return outcome;
   };
 
   const openDrop = (target: DropTarget): void => {
@@ -284,8 +288,11 @@ export const IdeasReview = observer(function IdeasReview({
     if (!drop) {
       return;
     }
-    const target = drop;
-    void run(target.ids, { kind: "drop", reason }).finally(() => {
+    // When every id failed, the dialog and the typed reason stay for a retry.
+    void run(drop.ids, { kind: "drop", reason }).then((outcome) => {
+      if (outcome.total > 0 && outcome.succeeded === 0) {
+        return;
+      }
       setDrop(null);
       setReason("");
     });

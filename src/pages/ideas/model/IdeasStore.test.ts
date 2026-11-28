@@ -770,4 +770,75 @@ describe("IdeasStore", () => {
     await expect(ideas.save(target!.id, { status: "dropped" })).resolves.toBe(false);
     expect(ideas.actionError).toBe("nope");
   });
+
+  it("prefers the caller's revision over the loaded row for the snooze CAS", async () => {
+    const idea = ideaFixture({ id: "seen", dueDate: "2026-11-27", updatedAt: "2026-11-27T10:00:00Z" });
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: [idea] });
+    const calls: Array<string | undefined> = [];
+    source.snooze = async (_id, _until, expected) => {
+      calls.push(expected);
+      return idea;
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+
+    await ideas.snooze("seen", "tomorrow", { revision: "2026-11-20T08:00:00Z" });
+    await ideas.snooze("seen", "tomorrow");
+    expect(calls).toEqual(["2026-11-20T08:00:00Z", "2026-11-27T10:00:00Z"]);
+  });
+
+  it("skips the list refresh when asked, but still refetches on a 409", async () => {
+    const idea = ideaFixture({ id: "quiet-refresh", dueDate: "2026-11-27" });
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: [idea] });
+    let lists = 0;
+    const list = source.list.bind(source);
+    source.list = (filter) => {
+      lists += 1;
+      return list(filter);
+    };
+    let conflict = false;
+    source.snooze = async () => {
+      if (conflict) {
+        throw new LocalApiError(409, "conflict", "changed");
+      }
+      return idea;
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    const before = lists;
+
+    await ideas.write("quiet-refresh", { status: "someday" }, { refresh: false });
+    await ideas.snooze("quiet-refresh", "tomorrow", { refresh: false });
+    expect(lists).toBe(before);
+    conflict = true;
+    await ideas.snooze("quiet-refresh", "tomorrow", { refresh: false });
+    expect(lists).toBe(before + 1);
+  });
+
+  it("opens the drawer on an idea outside the loaded list and keeps it across refreshes", async () => {
+    const outside = ideaFixture({ id: "outside", title: "Beyond the cap" });
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: [] });
+    source.get = async (id) => {
+      if (id !== "outside") {
+        throw new LocalApiError(404, "not_found", "no such idea");
+      }
+      return outside;
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+
+    await ideas.openDrawer("outside");
+    expect(ideas.drawerId).toBe("outside");
+    expect(ideas.drawerIdea?.title).toBe("Beyond the cap");
+    await ideas.refresh();
+    expect(ideas.drawerIdea?.title).toBe("Beyond the cap");
+    expect(ideas.openError).toBeNull();
+
+    ideas.closeDrawer();
+    await ideas.openDrawer("missing");
+    expect(ideas.drawerId).toBeNull();
+    expect(ideas.openError).toBe("no such idea");
+    ideas.dismissError();
+    expect(ideas.openError).toBeNull();
+  });
 });

@@ -15,8 +15,16 @@ export type IdeaSnoozeResult =
 export interface IdeaActionOptions {
   /** The caller reports the failure itself (the review batch toast). */
   silent?: boolean;
-  /** Snooze CAS revision when the row is not in the loaded list. */
+  /**
+   * Snooze CAS revision the user saw (the review row). It wins over the
+   * loaded list row, so a change made after the review was read is a 409.
+   */
   revision?: string;
+  /**
+   * `false` skips the list refresh after a successful write; a batch refreshes
+   * once at the end. A 409 always refetches.
+   */
+  refresh?: boolean;
 }
 
 export interface IdeaSnoozeChoice {

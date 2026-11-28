@@ -8,6 +8,7 @@ import { IdeasReview, ReviewDropDialog } from "./IdeasReview";
 const now = new Date(2026, 10, 27, 12, 0, 0, 0);
 
 const writer: ReviewWriter = {
+  refresh: async () => undefined,
   snooze: async () => ({ status: "error", message: "unused" }),
   write: async () => ({ status: "error", message: "unused" }),
 };
