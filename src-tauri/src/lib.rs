@@ -146,7 +146,7 @@ pub fn run() {
                     lifecycle::record(app, lifecycle::Event::CloseRequested, None);
                 }
                 let quitting = commands::supervisor(app).is_quitting();
-                if windows::close_action(window.label(), quitting) == windows::CloseAction::Hide {
+                if windows::close_action(quitting) == windows::CloseAction::Hide {
                     api.prevent_close();
                     if is_notes {
                         notes_window::flush_geometry(app);

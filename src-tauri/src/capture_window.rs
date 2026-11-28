@@ -1021,8 +1021,8 @@ mod tests {
         show_with(&host).unwrap();
         assert_eq!(host.creates.get(), 1);
         assert_eq!(host.reveals.get(), 3);
-        assert_eq!(close_action(CAPTURE_WINDOW, false), CloseAction::Hide);
-        assert_eq!(close_action(CAPTURE_WINDOW, true), CloseAction::Close);
+        assert_eq!(close_action(false), CloseAction::Hide);
+        assert_eq!(close_action(true), CloseAction::Close);
     }
 
     #[test]

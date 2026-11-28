@@ -29,10 +29,10 @@ pub enum CloseAction {
     Close,
 }
 
-/// Every window hides on close while the app runs (the tray owns the app
-/// lifetime); during Quit the close is let through so the app can exit.
-pub fn close_action(label: &str, quitting: bool) -> CloseAction {
-    let _ = label;
+/// Every window (main, notes, capture) hides on close while the app runs
+/// (the tray owns the app lifetime); during Quit the close is let through so
+/// the app can exit. The rule is the same for every label, so none is taken.
+pub fn close_action(quitting: bool) -> CloseAction {
     if quitting {
         CloseAction::Close
     } else {

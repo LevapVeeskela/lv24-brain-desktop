@@ -464,17 +464,9 @@ mod tests {
 
     #[test]
     fn notes_window_close_hides() {
-        assert_eq!(close_action(NOTES_WINDOW, false), CloseAction::Hide);
-        assert_eq!(close_action(NOTES_WINDOW, true), CloseAction::Close);
-        // The main shell keeps its tray behavior.
-        assert_eq!(
-            close_action(crate::windows::MAIN_WINDOW, false),
-            CloseAction::Hide
-        );
-        assert_eq!(
-            close_action(crate::windows::MAIN_WINDOW, true),
-            CloseAction::Close
-        );
+        // Notes hides like the main shell; only Quit lets the close through.
+        assert_eq!(close_action(false), CloseAction::Hide);
+        assert_eq!(close_action(true), CloseAction::Close);
     }
 
     #[test]
