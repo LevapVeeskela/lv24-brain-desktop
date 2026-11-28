@@ -1030,4 +1030,5 @@ export const ru: Messages = {
   "captureSettings.error.invalid": "Это не сочетание клавиш. Сначала модификаторы, в конце одна клавиша, например Ctrl+Alt+Space.",
   "captureSettings.error.modifier": "Добавьте Ctrl, Alt или Win: без них сочетание мешало бы набору текста в других приложениях.",
   "captureSettings.error.conflict": "{shortcut} уже занято другим приложением или системой. Быстрая запись остаётся выключенной; выберите другое сочетание.",
+  "captureSettings.error.conflictKept": "{shortcut} уже занято другим приложением или системой. Остаётся активным {current}; выберите другое сочетание.",
 };

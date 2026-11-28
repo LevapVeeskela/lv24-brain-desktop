@@ -64,6 +64,17 @@ describe("CaptureSettingsStore", () => {
     expect(store.errorShortcut).toBe("Ctrl+Shift+K");
   });
 
+  it("Apply after a startup conflict retries with the hotkey on", async () => {
+    const { store, api } = makeStore({
+      get: vi.fn(async () => ({ ...off, error: "conflict" as const })),
+    });
+    await store.load();
+    await store.applyShortcut();
+    expect(api.set).toHaveBeenCalledWith({ enabled: true, shortcut: "Ctrl+Alt+Space" });
+    expect(store.status?.enabled).toBe(true);
+    expect(store.error).toBeNull();
+  });
+
   it("an invalid shortcut keeps the draft for editing", async () => {
     const { store } = makeStore({
       set: vi.fn(async () => ({ ...off, error: "modifier" as const })),
@@ -123,6 +134,25 @@ describe("CaptureSettings", () => {
     expect(html).toContain("Ctrl+Alt+Space is already used by another app");
     expect(html).toContain('aria-invalid="true"');
     expect(html).not.toContain('checked=""');
+  });
+
+  it("a refused Apply that kept the old shortcut says it stays active", async () => {
+    const { store } = makeStore({
+      get: vi.fn(async () => ({ ...off, enabled: true })),
+      set: vi.fn(async () => ({
+        enabled: true,
+        shortcut: "Ctrl+Alt+Space",
+        error: "conflict" as const,
+      })),
+    });
+    await store.load();
+    store.setDraft("Ctrl+Shift+K");
+    await store.applyShortcut();
+    const html = renderPage(<CaptureSettings store={store} />);
+    expect(html).toContain("Ctrl+Shift+K is already used by another app");
+    expect(html).toContain("Ctrl+Alt+Space stays active");
+    expect(html).toContain('checked=""');
+    expect(store.draft).toBe("Ctrl+Alt+Space");
   });
 
   it("shows the active hint when registered", async () => {

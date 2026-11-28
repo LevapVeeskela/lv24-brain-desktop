@@ -1030,4 +1030,5 @@ export const zh: Messages = {
   "captureSettings.error.invalid": "这不是有效的快捷键。先写修饰键，最后一个按键，例如 Ctrl+Alt+Space。",
   "captureSettings.error.modifier": "请加上 Ctrl、Alt 或 Win：否则该快捷键会妨碍在其他应用中输入。",
   "captureSettings.error.conflict": "{shortcut} 已被其他应用或系统占用。快速记录保持关闭；请选择其他快捷键。",
+  "captureSettings.error.conflictKept": "{shortcut} 已被其他应用或系统占用。{current} 仍然有效；请选择其他快捷键。",
 };

@@ -7,9 +7,11 @@
 //! its only route is `POST /v1/ideas` through the `api_request` guard, and the
 //! idea title never passes through Rust logs.
 //!
-//! The registered shortcut always matches the persisted `captureEnabled`
-//! flag: a shortcut the OS refuses (another app owns it) turns the setting off
-//! and reports `conflict` to the Settings screen.
+//! A shortcut the OS refuses (another app owns it) reports `conflict` to the
+//! Settings screen. At startup nothing is persisted: `captureEnabled` stays
+//! on and the next start (or the next Apply) retries. On Apply the previous
+//! shortcut is re-registered and stays active; only when that also fails is
+//! the hotkey turned off.
 
 use std::str::FromStr;
 use std::sync::Mutex;
@@ -135,8 +137,10 @@ struct HotkeyInner {
 
 impl CaptureHotkey {
     /// Registers the saved shortcut on app start, only when it is enabled.
-    /// Returns the settings to persist when the saved value cannot be used:
-    /// the hotkey then stays off and the error is kept for the Settings screen.
+    /// Returns the settings to persist when the saved value can never work
+    /// (it does not parse): the hotkey is then turned off. A refused
+    /// registration persists nothing: the setting stays on, the status
+    /// reports `Conflict`, and the next start or Apply retries.
     pub fn start(
         &self,
         registrar: &impl ShortcutRegistrar,
@@ -152,27 +156,26 @@ impl CaptureHotkey {
             enabled: true,
             shortcut: saved.shortcut.clone(),
         };
-        let applied = match self.apply(registrar, &request) {
-            Ok(applied) => applied,
+        match self.apply(registrar, &request) {
+            Ok(applied) if applied.error == Some(CaptureError::Conflict) => None,
+            Ok(applied) => (applied.settings != *saved).then_some(applied.settings),
             Err(error) => {
                 self.inner.lock().unwrap().last_error = Some(error);
-                Applied {
-                    settings: CaptureSettings {
-                        enabled: false,
-                        shortcut: saved.shortcut.clone(),
-                    },
-                    error: Some(error),
-                }
+                Some(CaptureSettings {
+                    enabled: false,
+                    shortcut: saved.shortcut.clone(),
+                })
             }
-        };
-        (applied.settings != *saved).then_some(applied.settings)
+        }
     }
 
     /// Validates the request, unregisters the old shortcut and registers the
     /// new one. An invalid accelerator changes nothing (`Err`) unless the
     /// request turns the hotkey off: that always unregisters and keeps the
-    /// last valid accelerator. A refused registration leaves the hotkey off
-    /// (`Applied::error = Conflict`).
+    /// last valid accelerator. A refused registration reports
+    /// `Applied::error = Conflict` and re-registers the previous shortcut,
+    /// which stays active and persisted; when there was none, or restoring it
+    /// fails too, the hotkey is off.
     pub fn apply(
         &self,
         registrar: &impl ShortcutRegistrar,
@@ -191,38 +194,63 @@ impl CaptureHotkey {
             },
             error: None,
         };
-        let previous = {
+        let (previous, previous_text) = {
             let mut inner = self.inner.lock().unwrap();
             inner.last_error = None;
-            inner.last_valid = Some(text.clone());
+            let previous_text = inner.last_valid.replace(text.clone());
             if inner.active == Some(shortcut) {
                 return Ok(enabled(text));
             }
             // The old shortcut stops counting before it is unregistered, so a
             // press racing this change is ignored instead of blocking.
-            inner.active.take()
+            (inner.active.take(), previous_text)
         };
         if let Some(old) = previous {
             registrar.unregister(old);
         }
-        let registered = registrar.register(shortcut);
-        let mut inner = self.inner.lock().unwrap();
-        match registered {
-            Ok(()) => {
-                inner.active = Some(shortcut);
-                Ok(enabled(text))
-            }
+        if let Err(err) = registrar.register(shortcut) {
+            log::warn!("cannot register the quick-capture shortcut: {err}");
+            return Ok(self.restore(registrar, previous.zip(previous_text), text));
+        }
+        self.inner.lock().unwrap().active = Some(shortcut);
+        Ok(enabled(text))
+    }
+
+    /// After a refused registration: re-registers the previous shortcut so it
+    /// keeps working. Without one, or when it is refused too, the hotkey is
+    /// off and keeps the requested text for the Settings field.
+    fn restore(
+        &self,
+        registrar: &impl ShortcutRegistrar,
+        previous: Option<(Shortcut, String)>,
+        requested: String,
+    ) -> Applied {
+        let restored = previous.filter(|(old, _)| match registrar.register(*old) {
+            Ok(()) => true,
             Err(err) => {
-                log::warn!("cannot register the quick-capture shortcut: {err}");
-                inner.last_error = Some(CaptureError::Conflict);
-                Ok(Applied {
-                    settings: CaptureSettings {
-                        enabled: false,
-                        shortcut: text,
-                    },
-                    error: Some(CaptureError::Conflict),
-                })
+                log::warn!("cannot restore the previous quick-capture shortcut: {err}");
+                false
             }
+        });
+        let mut inner = self.inner.lock().unwrap();
+        inner.last_error = Some(CaptureError::Conflict);
+        let settings = match restored {
+            Some((old, old_text)) => {
+                inner.active = Some(old);
+                inner.last_valid = Some(old_text.clone());
+                CaptureSettings {
+                    enabled: true,
+                    shortcut: old_text,
+                }
+            }
+            None => CaptureSettings {
+                enabled: false,
+                shortcut: requested,
+            },
+        };
+        Applied {
+            settings,
+            error: Some(CaptureError::Conflict),
         }
     }
 
@@ -768,7 +796,7 @@ mod tests {
     }
 
     #[test]
-    fn a_conflict_after_a_working_shortcut_leaves_the_hotkey_off() {
+    fn a_conflict_on_apply_restores_the_previous_shortcut() {
         let hotkey = CaptureHotkey::default();
         let registrar = FakeRegistrar::owned_by_another_app("Ctrl+Shift+K");
         hotkey
@@ -778,8 +806,45 @@ mod tests {
             .apply(&registrar, &request(true, "Ctrl+Shift+K"))
             .unwrap();
         assert_eq!(applied.error, Some(CaptureError::Conflict));
+        assert_eq!(
+            applied.settings,
+            saved(true, "Ctrl+Alt+Space"),
+            "the old shortcut stays saved"
+        );
+        let space = Shortcut::from_str("Ctrl+Alt+Space").unwrap();
+        assert_eq!(*registrar.registered.borrow(), vec![space], "re-registered");
+        assert!(hotkey.is_active(&space));
+        let status = hotkey.status(&applied.settings);
+        assert!(status.enabled);
+        assert_eq!(status.error, Some(CaptureError::Conflict));
+
+        // Turning off afterwards unregisters the restored shortcut.
+        let off = hotkey
+            .apply(&registrar, &request(false, "Ctrl+Shift+K"))
+            .unwrap();
+        assert_eq!(off.settings, saved(false, "Ctrl+Shift+K"));
+        assert!(registrar.registered.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_conflict_on_apply_turns_off_when_the_old_shortcut_cannot_come_back() {
+        let hotkey = CaptureHotkey::default();
+        let registrar = FakeRegistrar::owned_by_another_app("Ctrl+Shift+K");
+        hotkey
+            .apply(&registrar, &request(true, "Ctrl+Alt+Space"))
+            .unwrap();
+        // Another app grabs the old shortcut while it is briefly unregistered.
+        registrar
+            .taken
+            .borrow_mut()
+            .push(Shortcut::from_str("Ctrl+Alt+Space").unwrap());
+        let applied = hotkey
+            .apply(&registrar, &request(true, "Ctrl+Shift+K"))
+            .unwrap();
+        assert_eq!(applied.error, Some(CaptureError::Conflict));
         assert_eq!(applied.settings, saved(false, "Ctrl+Shift+K"));
         assert!(registrar.registered.borrow().is_empty());
+        assert!(!hotkey.status(&applied.settings).enabled);
     }
 
     #[test]
@@ -801,15 +866,32 @@ mod tests {
     }
 
     #[test]
-    fn start_turns_a_refused_or_broken_saved_shortcut_off() {
+    fn start_keeps_a_refused_saved_shortcut_on_and_persists_nothing() {
         let hotkey = CaptureHotkey::default();
-        let registrar = FakeRegistrar::owned_by_another_app("Ctrl+Alt+Space");
-        let next = hotkey.start(&registrar, &saved(true, "Ctrl+Alt+Space"));
-        assert_eq!(next, Some(saved(false, "Ctrl+Alt+Space")));
-        let status = hotkey.status(&saved(false, "Ctrl+Alt+Space"));
+        let busy = FakeRegistrar::owned_by_another_app("Ctrl+Alt+Space");
+        let next = hotkey.start(&busy, &saved(true, "Ctrl+Alt+Space"));
+        assert_eq!(next, None, "nothing persisted");
+        let status = hotkey.status(&saved(true, "Ctrl+Alt+Space"));
         assert_eq!(status.error, Some(CaptureError::Conflict));
-        assert!(!status.enabled);
+        assert!(!status.enabled, "not registered");
 
+        // The user applies again once the other app let go: it registers.
+        let free = FakeRegistrar::default();
+        let applied = hotkey
+            .apply(&free, &request(true, "Ctrl+Alt+Space"))
+            .unwrap();
+        assert_eq!(applied.error, None);
+        assert_eq!(free.registered.borrow().len(), 1);
+        assert!(hotkey.status(&applied.settings).enabled);
+
+        // The next start retries as well.
+        let restarted = CaptureHotkey::default();
+        assert_eq!(restarted.start(&free, &saved(true, "Ctrl+Alt+Space")), None);
+        assert!(restarted.status(&saved(true, "Ctrl+Alt+Space")).enabled);
+    }
+
+    #[test]
+    fn start_turns_an_unparsable_saved_shortcut_off() {
         let hotkey = CaptureHotkey::default();
         let next = hotkey.start(&FakeRegistrar::default(), &saved(true, "Nope"));
         assert_eq!(next, Some(saved(false, "Nope")));

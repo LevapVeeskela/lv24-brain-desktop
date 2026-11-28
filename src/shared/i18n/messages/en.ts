@@ -1028,6 +1028,7 @@ export const en = {
   "captureSettings.error.invalid": "This is not a valid shortcut. Put modifiers first and one key last, for example Ctrl+Alt+Space.",
   "captureSettings.error.modifier": "Add Ctrl, Alt or Win: without one the shortcut would block typing in other apps.",
   "captureSettings.error.conflict": "{shortcut} is already used by another app or by the system. Quick capture stays off; choose another shortcut.",
+  "captureSettings.error.conflictKept": "{shortcut} is already used by another app or by the system. {current} stays active; choose another shortcut.",
 } as const;
 
 export type MessageKey = keyof typeof en;

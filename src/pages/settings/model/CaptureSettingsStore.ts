@@ -57,9 +57,14 @@ export class CaptureSettingsStore {
     return this.send({ enabled, shortcut });
   }
 
-  /** Saves an edited shortcut, keeping the current on/off choice. */
+  /**
+   * Saves an edited shortcut, keeping the current on/off choice. A conflict
+   * means the user wants it on (the saved setting stays on after a refused
+   * start), so Apply retries the registration instead of turning it off.
+   */
   applyShortcut(): Promise<void> {
-    return this.send({ enabled: this.status?.enabled ?? false, shortcut: this.draft });
+    const enabled = (this.status?.enabled ?? false) || this.status?.error === "conflict";
+    return this.send({ enabled, shortcut: this.draft });
   }
 
   private async send(request: CaptureSettingsRequest): Promise<void> {

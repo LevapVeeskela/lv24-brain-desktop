@@ -41,9 +41,16 @@ export const CaptureSettings = observer(function CaptureSettings({
     void store.applyShortcut();
   };
 
-  const error = store.error
-    ? t(ERROR_KEYS[store.error], { shortcut: store.errorShortcut })
-    : undefined;
+  // A refused Apply re-registers the previous shortcut: say that it still works.
+  const keptPrevious = store.error === "conflict" && status?.enabled === true;
+  const error = !store.error
+    ? undefined
+    : keptPrevious
+      ? t("captureSettings.error.conflictKept", {
+          shortcut: store.errorShortcut,
+          current: status.shortcut,
+        })
+      : t(ERROR_KEYS[store.error], { shortcut: store.errorShortcut });
 
   return (
     <Card id="settings-capture" data-testid="capture-settings-card">
