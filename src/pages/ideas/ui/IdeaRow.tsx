@@ -5,6 +5,7 @@ import {
   isClosedIdeaStatus,
   type Idea,
 } from "@/entities/ideas";
+import { NotesIcon } from "@/features/open-notes";
 import { useI18n } from "@/shared/i18n";
 
 export interface IdeaRowProps {
@@ -19,6 +20,8 @@ export interface IdeaRowProps {
   justDone?: boolean;
   onOpen: () => void;
   onToggle: () => void;
+  /** Opens the Notes window for this idea; the action is hidden when absent. */
+  onOpenNotes?: () => void;
 }
 
 /**
@@ -37,6 +40,7 @@ export function IdeaRow({
   justDone = false,
   onOpen,
   onToggle,
+  onOpenNotes,
 }: IdeaRowProps) {
   const { t } = useI18n();
   const closed = isClosedIdeaStatus(idea.status);
@@ -106,6 +110,18 @@ export function IdeaRow({
             </span>
           ) : null}
         </span>
+      ) : null}
+      {onOpenNotes ? (
+        <button
+          type="button"
+          className="idea-notes-btn"
+          aria-label={t("ideas.notesFor", { title: idea.title })}
+          title={t("notes.open")}
+          data-testid="ideas-row-notes"
+          onClick={onOpenNotes}
+        >
+          <NotesIcon />
+        </button>
       ) : null}
     </li>
   );

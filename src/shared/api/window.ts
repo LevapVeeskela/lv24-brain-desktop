@@ -1,4 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { tauriInvoke } from "./tauri";
 
 /** Window labels; they must match `src-tauri/src/windows.rs`. */
 export const MAIN_WINDOW_LABEL = "main";
@@ -15,4 +16,12 @@ export function currentWindowLabel(): string {
   } catch {
     return MAIN_WINDOW_LABEL;
   }
+}
+
+/**
+ * Opens or focuses the Notes window. `context` must already match the shapes
+ * `notes_window_open` validates (`idea:`, `memo:`, `record:`, `project:`).
+ */
+export function notesWindowOpen(context?: string): Promise<void> {
+  return tauriInvoke<void>("notes_window_open", { context: context ?? null });
 }

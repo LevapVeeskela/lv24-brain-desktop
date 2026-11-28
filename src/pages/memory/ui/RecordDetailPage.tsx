@@ -27,6 +27,7 @@ import {
   TrustBadge,
 } from "@/entities/memory/ui/MemoryBadges";
 import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
+import { recordNotesContext, useOpenNotes } from "@/features/open-notes";
 import { useI18n, type MessageKey } from "@/shared/i18n";
 import { formatDateTime } from "@/shared/lib/format";
 import { Badge } from "@/shared/ui/Badge";
@@ -63,6 +64,7 @@ export const RecordDetailPage = observer(function RecordDetailPage({
 }) {
   const { t, locale } = useI18n();
   const { notify } = useFeedback();
+  const openNotes = useOpenNotes();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const params = useParams<{ kind: string; id: string }>();
@@ -212,6 +214,14 @@ export const RecordDetailPage = observer(function RecordDetailPage({
               onClick={() => setReviewOpen(true)}
             >
               {t("record.reviewAction")}
+            </Button>
+          ) : null}
+          {detail && recordNotesContext(detail.id) ? (
+            <Button
+              data-testid="record-notes-btn"
+              onClick={() => openNotes(recordNotesContext(detail.id))}
+            >
+              {t("notes.open")}
             </Button>
           ) : null}
           {detail?.permalink && !memory.editor.open ? (

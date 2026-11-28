@@ -957,4 +957,9 @@ export const zh: Messages = {
   "notes.shortcuts": "Ctrl+Enter 保存 · Esc 隐藏",
   "notes.readOnlyTrash": "此笔记在回收站中。恢复后即可编辑。",
   "notes.editor": "笔记编辑器",
+  "notes.open": "笔记",
+  "ideas.notesFor": "“{title}”的笔记",
+  "palette.openNotes": "打开笔记",
+  "palette.notesForIdea": "此想法的笔记",
+  "notes.openFailed": "无法打开笔记窗口。",
 };

@@ -17,6 +17,7 @@ import {
   type Idea,
   type IdeaUpdateInput,
 } from "@/entities/ideas";
+import { NotesIcon } from "@/features/open-notes";
 import { useI18n } from "@/shared/i18n";
 import {
   FOCUSABLE_SELECTOR,
@@ -64,6 +65,8 @@ export interface IdeaDrawerProps {
   onSnooze?: (until: string) => Promise<IdeaSnoozeResult>;
   onTrash: () => void;
   onClose: () => void;
+  /** Opens the Notes window for this idea; the button is hidden when absent. */
+  onOpenNotes?: () => void;
 }
 
 /** The completion note grows with its text, from two up to six rows. */
@@ -99,6 +102,7 @@ export function IdeaDrawer({
   onSnooze,
   onTrash,
   onClose,
+  onOpenNotes,
 }: IdeaDrawerProps) {
   const { t, locale } = useI18n();
   const { notify } = useFeedback();
@@ -360,13 +364,24 @@ export function IdeaDrawer({
               {idea.title}
             </h2>
           </div>
-          <Button
-            aria-label={t("common.close")}
-            data-testid="idea-drawer-close-btn"
-            onClick={requestClose}
-          >
-            {t("common.close")}
-          </Button>
+          <div className="idea-drawer-actions">
+            {onOpenNotes ? (
+              <Button
+                icon={<NotesIcon />}
+                data-testid="idea-drawer-notes-btn"
+                onClick={onOpenNotes}
+              >
+                {t("notes.open")}
+              </Button>
+            ) : null}
+            <Button
+              aria-label={t("common.close")}
+              data-testid="idea-drawer-close-btn"
+              onClick={requestClose}
+            >
+              {t("common.close")}
+            </Button>
+          </div>
         </div>
 
         <div className="idea-drawer-body">

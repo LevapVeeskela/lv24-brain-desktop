@@ -5,11 +5,12 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { observer } from "mobx-react-lite";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { EngineStore } from "@/entities/engine/model/EngineStore";
 import type { SearchStore } from "@/entities/memory/model/SearchStore";
 import { SEARCH_MIN_LENGTH, type SearchHit } from "@/entities/memory/model/types";
 import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
+import { useOpenNotes } from "@/features/open-notes";
 import { useI18n } from "@/shared/i18n";
 import { Badge } from "@/shared/ui/Badge";
 import {
@@ -23,22 +24,28 @@ import {
   navigationActions,
   type PaletteAction,
 } from "../model/navigation";
+import { notesCommands, type PaletteNotesCommand } from "../model/notes";
 
 type PaletteItem =
   | { type: "hit"; hit: SearchHit }
-  | { type: "action"; action: PaletteAction };
+  | { type: "action"; action: PaletteAction | PaletteNotesCommand };
 
 export const CommandPalette = observer(function CommandPalette({
   search,
   projects,
   engine,
+  ideaDrawerId = null,
 }: {
   search: SearchStore;
   projects: ProjectsStore;
   engine: EngineStore;
+  /** Id of the idea open in the Ideas drawer; scopes the notes commands. */
+  ideaDrawerId?: string | null;
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const openNotes = useOpenNotes();
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const paletteRef = useRef<HTMLDivElement>(null);
@@ -46,7 +53,15 @@ export const CommandPalette = observer(function CommandPalette({
   const restoreFocus = useRef<HTMLElement | null>(null);
   const query = search.query;
   const actions = filterActions(
-    navigationActions(t, projects.selectedId),
+    [
+      ...navigationActions(t, projects.selectedId),
+      ...notesCommands({
+        t,
+        pathname,
+        ideaDrawerId,
+        selectedProjectId: projects.selectedId,
+      }),
+    ],
     query,
   );
   const hits = search.hits.slice(0, 6);
@@ -135,6 +150,10 @@ export const CommandPalette = observer(function CommandPalette({
       } else {
         navigate(`/memory/${item.hit.kind}/${encodeURIComponent(item.hit.id)}`);
       }
+      return;
+    }
+    if ("notes" in item.action) {
+      openNotes(item.action.notes.context);
       return;
     }
     navigate(item.action.to);
@@ -257,6 +276,7 @@ export const CommandPalette = observer(function CommandPalette({
                         id={paletteOptionId(itemIndex)}
                         role="option"
                         aria-selected={activeIndexSafe === itemIndex}
+                        data-testid={`palette-action-${action.id}`}
                         className={`palette-item ${activeIndexSafe === itemIndex ? "is-active" : ""}`}
                         onClick={() => choose({ type: "action", action })}
                         onMouseEnter={() => setActiveIndex(itemIndex)}

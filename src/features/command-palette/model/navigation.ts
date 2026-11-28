@@ -32,10 +32,10 @@ export function navigationActions(
   return actions;
 }
 
-export function filterActions(
-  actions: readonly PaletteAction[],
+export function filterActions<T extends { label: string; keywords: string[] }>(
+  actions: readonly T[],
   query: string,
-): PaletteAction[] {
+): T[] {
   const needle = query.trim().toLowerCase();
   if (!needle) {
     return [...actions];

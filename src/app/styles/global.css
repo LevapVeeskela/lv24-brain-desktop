@@ -2490,7 +2490,7 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 
 .idea-row {
   display: grid;
-  grid-template-columns: var(--control-check) minmax(0, 1fr) auto;
+  grid-template-columns: var(--control-check) minmax(0, 1fr) auto var(--control-min);
   align-items: center;
   gap: var(--space-1) var(--space-3);
   min-height: 40px;
@@ -3412,4 +3412,48 @@ body.has-idea-drawer .feedback-channel {
   .notes-window-controls .btn[aria-pressed="true"] {
     outline: 2px solid Highlight;
   }
+}
+
+/* Notes entry points (1.9): quiet row action, drawer header actions. */
+.idea-notes-btn {
+  grid-column: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-min);
+  height: var(--control-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease, background var(--motion-fast) ease;
+}
+
+.idea-row:hover .idea-notes-btn,
+.idea-row:focus-within .idea-notes-btn,
+.idea-row.is-cursor .idea-notes-btn,
+.idea-notes-btn:focus-visible {
+  opacity: 1;
+}
+
+.idea-notes-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Touch screens have no hover: keep the action visible but quiet. */
+@media (hover: none) {
+  .idea-notes-btn {
+    opacity: .7;
+  }
+}
+
+.idea-drawer-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
 }

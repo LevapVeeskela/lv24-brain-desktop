@@ -11,7 +11,10 @@ const projects = [
   { id: "personal", name: "Personal" },
 ];
 
-function renderDrawer(index: number, overrides: { error?: string | null } = {}) {
+function renderDrawer(
+  index: number,
+  overrides: { error?: string | null; onOpenNotes?: () => void } = {},
+) {
   const idea = fakeIdeas(now)[index];
   return renderPage(
     <IdeaDrawer
@@ -23,6 +26,7 @@ function renderDrawer(index: number, overrides: { error?: string | null } = {}) 
       onSnooze={async () => ({ status: "error" as const })}
       onTrash={() => undefined}
       onClose={() => undefined}
+      onOpenNotes={overrides.onOpenNotes}
     />,
   );
 }
@@ -141,5 +145,18 @@ describe("IdeaDrawer", () => {
     const html = renderDrawer(1);
     expect(html).toContain('maxLength="200"');
     expect(html).toContain("Comma-separated, up to 10.");
+  });
+
+  it("puts the Notes button in the header next to Close", () => {
+    const html = renderDrawer(1, { onOpenNotes: () => undefined });
+    const header = html.slice(
+      html.indexOf("idea-drawer-header"),
+      html.indexOf("idea-drawer-body"),
+    );
+    expect(header).toContain('data-testid="idea-drawer-notes-btn"');
+    expect(header.indexOf("idea-drawer-notes-btn")).toBeLessThan(
+      header.indexOf("idea-drawer-close-btn"),
+    );
+    expect(renderDrawer(1)).not.toContain("idea-drawer-notes-btn");
   });
 });

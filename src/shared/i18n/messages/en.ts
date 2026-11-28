@@ -955,6 +955,11 @@ export const en = {
   "notes.shortcuts": "Ctrl+Enter saves · Esc hides",
   "notes.readOnlyTrash": "This note is in the trash. Restore it to edit.",
   "notes.editor": "Note editor",
+  "notes.open": "Notes",
+  "ideas.notesFor": "Notes for “{title}”",
+  "palette.openNotes": "Open notes",
+  "palette.notesForIdea": "Notes for this idea",
+  "notes.openFailed": "Could not open the notes window.",
 } as const;
 
 export type MessageKey = keyof typeof en;

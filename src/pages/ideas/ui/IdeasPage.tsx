@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import type { Project } from "@/entities/project/model/types";
 import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
 import { isClosedIdeaStatus } from "@/entities/ideas";
+import { ideaNotesContext, useOpenNotes } from "@/features/open-notes";
 import {
   createFakeIdeaExportSource,
   type IdeaExportSource,
@@ -77,6 +78,7 @@ export const IdeasPage = observer(function IdeasPage({
 }) {
   const { t, locale } = useI18n();
   const { notify, dismiss } = useFeedback();
+  const openNotes = useOpenNotes();
   const [params, setParams] = useSearchParams();
   const [justDoneId, setJustDoneId] = useState<string | null>(null);
   const [quickTitle, setQuickTitle] = useState("");
@@ -607,6 +609,7 @@ export const IdeasPage = observer(function IdeasPage({
                           }
                           onOpen={() => ideas.openDrawer(idea.id)}
                           onToggle={() => toggleIdea(idea.id)}
+                          onOpenNotes={() => openNotes(ideaNotesContext(idea.id))}
                         />
                       ))}
                     </ul>
@@ -629,6 +632,7 @@ export const IdeasPage = observer(function IdeasPage({
                 busy={ideas.actionId === idea.id && ideas.action !== null}
                 onOpen={() => ideas.openDrawer(idea.id)}
                 onToggle={() => toggleIdea(idea.id)}
+                onOpenNotes={() => openNotes(ideaNotesContext(idea.id))}
               />
             ))}
           </ul>
@@ -684,6 +688,7 @@ export const IdeasPage = observer(function IdeasPage({
           }
           onTrash={() => void ideas.trash(drawerIdea.id)}
           onClose={closeDrawer}
+          onOpenNotes={() => openNotes(ideaNotesContext(drawerIdea.id))}
         />
       ) : null}
     </div>

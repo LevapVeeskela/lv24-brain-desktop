@@ -957,4 +957,9 @@ export const ru: Messages = {
   "notes.shortcuts": "Ctrl+Enter — сохранить · Esc — скрыть",
   "notes.readOnlyTrash": "Заметка в корзине. Восстановите её, чтобы редактировать.",
   "notes.editor": "Редактор заметки",
+  "notes.open": "Заметки",
+  "ideas.notesFor": "Заметки к «{title}»",
+  "palette.openNotes": "Открыть заметки",
+  "palette.notesForIdea": "Заметки к этой идее",
+  "notes.openFailed": "Не удалось открыть окно заметок.",
 };

@@ -168,6 +168,7 @@ export const AppLayout = observer(function AppLayout({
         search={store.commandSearch}
         projects={store.projects}
         engine={store.engine}
+        ideaDrawerId={store.ideas.drawerId}
       />
       <ConfirmDialog
         open={quitOpen}

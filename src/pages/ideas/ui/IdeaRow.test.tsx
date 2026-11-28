@@ -169,4 +169,33 @@ describe("IdeaRow", () => {
     const html = renderRow(ideaFixture(), { cursor: true });
     expect(html).toMatch(/class="idea-row[^"]*is-cursor/);
   });
+
+  it("shows the Notes action only when a handler is given", () => {
+    const withNotes = renderRow(ideaFixture({ title: "Ship notes" }), {
+      onOpenNotes: () => undefined,
+    });
+    expect(withNotes).toContain('data-testid="ideas-row-notes"');
+    expect(withNotes).toContain('aria-label="Notes for “Ship notes”"');
+    expect(renderRow()).not.toContain("ideas-row-notes");
+  });
+
+  it("keeps the Notes action out of the title button and calls its handler", () => {
+    const onOpen = vi.fn();
+    const onOpenNotes = vi.fn();
+    const tree = IdeaRow({
+      idea: ideaFixture(),
+      now,
+      locale: "en",
+      onOpen,
+      onToggle: () => undefined,
+      onOpenNotes,
+    });
+    const button = findElement(tree, (props) => props.className === "idea-notes-btn");
+
+    (button?.props.onClick as (() => void) | undefined)?.();
+
+    expect(button).not.toBeNull();
+    expect(onOpenNotes).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
 });
