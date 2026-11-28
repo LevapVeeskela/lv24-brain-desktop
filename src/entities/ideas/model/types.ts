@@ -165,6 +165,11 @@ export interface IdeasSource {
   update(id: string, patch: IdeaUpdateInput): Promise<Idea>;
   trash(id: string): Promise<Idea>;
   restore(id: string): Promise<Idea>;
+  /**
+   * Optional: moves the due by a phrase ("in 1h", "tomorrow", "next week"),
+   * a date or RFC3339. A stale `expectedUpdatedAt` rejects with a 409.
+   */
+  snooze?(id: string, until: string, expectedUpdatedAt?: string): Promise<Idea>;
 }
 
 export const IDEA_TITLE_MAX = 200;

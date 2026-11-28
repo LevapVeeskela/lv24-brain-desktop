@@ -10,6 +10,7 @@ import {
   type IdeasSource,
   type IdeaUpdateInput,
 } from "@/entities/ideas/model/types";
+import { LocalApiError } from "@/shared/api/client";
 import { errorMessage } from "@/shared/lib/errors";
 import {
   dueTodayCount,
@@ -21,10 +22,17 @@ import {
   type IdeaGroup,
 } from "./focus";
 import { parseLocalDateKey } from "./format";
+import type { IdeaSnoozeResult } from "./snooze";
 
 export type IdeasView = "focus" | "all" | "calendar";
 export type IdeaScope = "all" | "project";
-export type IdeaAction = "complete" | "reopen" | "save" | "trash" | "restore";
+export type IdeaAction =
+  | "complete"
+  | "reopen"
+  | "save"
+  | "snooze"
+  | "trash"
+  | "restore";
 
 /** The engine's list maximum; the page has no pager, so ask for everything. */
 const IDEA_LIST_LIMIT = 1000;
@@ -165,6 +173,11 @@ export class IdeasStore {
 
   get drawerIdea(): Idea | null {
     return this.items.find((idea) => idea.id === this.drawerId) ?? null;
+  }
+
+  /** The drawer offers snooze only when the source implements the route. */
+  get canSnooze(): boolean {
+    return typeof this.source.snooze === "function";
   }
 
   get drawerOpen(): boolean {
@@ -492,6 +505,59 @@ export class IdeasStore {
         this.actionError = errorMessage(cause);
       });
       return false;
+    } finally {
+      runInAction(() => {
+        this.action = null;
+        this.actionId = null;
+      });
+    }
+  }
+
+  /**
+   * Moves the due by `until` with the loaded revision as the CAS guard. Runs on
+   * the save chain so a blur save in flight cannot make it self-conflict. A 409
+   * refetches and reports "conflict" without an error banner.
+   */
+  snooze(ideaId: string, until: string): Promise<IdeaSnoozeResult> {
+    const task = this.saveChain.then(() => this.performSnooze(ideaId, until));
+    this.saveChain = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
+
+  private async performSnooze(
+    ideaId: string,
+    until: string,
+  ): Promise<IdeaSnoozeResult> {
+    const snooze = this.source.snooze?.bind(this.source);
+    const current = this.items.find((idea) => idea.id === ideaId);
+    if (!snooze || !current || !until.trim()) {
+      return "error";
+    }
+    this.refreshNow();
+    runInAction(() => {
+      this.action = "snooze";
+      this.actionId = ideaId;
+      this.actionError = null;
+    });
+    try {
+      const saved = await snooze(ideaId, until.trim(), current.updatedAt);
+      runInAction(() => {
+        this.replace(saved);
+      });
+      await this.refresh();
+      return "ok";
+    } catch (cause) {
+      if (cause instanceof LocalApiError && cause.status === 409) {
+        await this.refresh();
+        return "conflict";
+      }
+      runInAction(() => {
+        this.actionError = errorMessage(cause);
+      });
+      return "error";
     } finally {
       runInAction(() => {
         this.action = null;

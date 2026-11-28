@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type {
   IdeaCreateInput,
+  IdeasSource,
   IdeaUpdateInput,
 } from "@/entities/ideas/model/types";
+import { LocalApiError } from "@/shared/api/client";
 import { ideaFixture } from "@/test/fixtures";
 import { createFakeIdeasSource } from "../api/fakeIdeas";
 import { IdeasStore } from "./IdeasStore";
@@ -627,5 +629,77 @@ describe("IdeasStore", () => {
     await Promise.resolve();
 
     expect(ideas.drawerIdea?.body).toBe("Full body");
+  });
+
+  it("snoozes through the source with the phrase and the loaded revision", async () => {
+    const idea = ideaFixture({
+      id: "snooze-me",
+      dueDate: "2026-11-27",
+      updatedAt: "2026-11-26T07:00:00Z",
+    });
+    const source: IdeasSource = createFakeIdeasSource({
+      now: () => now,
+      ideas: [idea],
+    });
+    const calls: Array<[string, string, string | undefined]> = [];
+    source.snooze = async (id, until, expected) => {
+      calls.push([id, until, expected]);
+      return { ...idea, dueDate: "2026-11-28", updatedAt: "2026-11-27T12:00:00Z" };
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+
+    expect(ideas.canSnooze).toBe(true);
+    await expect(ideas.snooze("snooze-me", "tomorrow")).resolves.toBe("ok");
+    expect(calls).toEqual([["snooze-me", "tomorrow", "2026-11-26T07:00:00Z"]]);
+    expect(ideas.actionError).toBeNull();
+  });
+
+  it("refetches on a 409 snooze conflict and reports it quietly", async () => {
+    const idea = ideaFixture({ id: "stale", dueDate: "2026-11-27" });
+    const source: IdeasSource = createFakeIdeasSource({
+      now: () => now,
+      ideas: [idea],
+    });
+    let lists = 0;
+    const list = source.list.bind(source);
+    source.list = (filter) => {
+      lists += 1;
+      return list(filter);
+    };
+    source.snooze = async () => {
+      throw new LocalApiError(409, "conflict", "idea changed");
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    const before = lists;
+
+    await expect(ideas.snooze("stale", "tomorrow")).resolves.toBe("conflict");
+    expect(lists).toBe(before + 1);
+    // A conflict is not an error banner; the drawer shows a quiet status.
+    expect(ideas.actionError).toBeNull();
+  });
+
+  it("reports other snooze failures as the action error", async () => {
+    const idea = ideaFixture({ id: "broken", dueDate: "2026-11-27" });
+    const source: IdeasSource = createFakeIdeasSource({
+      now: () => now,
+      ideas: [idea],
+    });
+    source.snooze = async () => {
+      throw new LocalApiError(400, "validation", "bad until");
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+
+    await expect(ideas.snooze("broken", "someday maybe")).resolves.toBe("error");
+    expect(ideas.actionError).toBe("bad until");
+  });
+
+  it("cannot snooze without a snooze-capable source", async () => {
+    const ideas = new IdeasStore(createFakeIdeasSource({ now: () => now }), {
+      now: () => now,
+    });
+    expect(ideas.canSnooze).toBe(false);
   });
 });

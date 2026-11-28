@@ -89,22 +89,49 @@ describe("IdeasCalendar", () => {
     expect(html).toContain('title="Crowded 4"');
   });
 
-  it("lists timed items in the agenda and leaves all-day items in the grid", () => {
+  it("lists all-day items in the agenda, today's first", () => {
     const html = renderCalendar();
     expect(html).toContain("Agenda");
     expect(html).toContain("Upcoming");
     expect(html).toContain('class="calendar-agenda-title">Тёмная тема для календаря');
     expect(html).toContain('class="calendar-agenda-title">Закрыть issue #1');
-    expect(html).not.toContain(
-      'class="calendar-agenda-title">Продлить страховку',
-    );
-    // The only overdue item is all-day, so the agenda has no Overdue group.
-    expect(html).not.toContain(">Overdue</h4>");
+    // All-day items are no longer grid-only.
+    expect(html).toContain('class="calendar-agenda-title">Продлить страховку');
+    expect(html).toContain(">Overdue</h4>");
+    const todayGroup = html.slice(html.indexOf(">Today</h4>"));
+    const allDay = todayGroup.indexOf("Продлить страховку");
+    const timedToday = todayGroup.indexOf("Тёмная тема для календаря");
+    expect(allDay).toBeGreaterThan(-1);
+    expect(allDay).toBeLessThan(timedToday);
     const labelledBy = /class="calendar-agenda" aria-labelledby="([^"]+)"/.exec(
       html,
     )?.[1];
     expect(labelledBy).toBeTruthy();
     expect(html).toContain(`id="${labelledBy}"`);
+  });
+
+  it("marks overdue chips with a class and text, not colour alone", () => {
+    const html = renderCalendar([
+      ideaFixture({ id: "late", title: "Late chip", dueDate: "2026-11-25" }),
+      ideaFixture({
+        id: "urgent",
+        title: "Urgent chip",
+        priority: "high",
+        dueDate: "2026-11-30",
+      }),
+    ]);
+    expect(html).toMatch(/class="calendar-chip[^"]*\bis-overdue\b[^"]*"/);
+    expect(html).toContain('aria-label="Late chip, All day, Overdue"');
+    expect(html).toMatch(/class="calendar-chip[^"]*\bis-high\b[^"]*"/);
+    expect(html).toContain('aria-label="Urgent chip, All day, High priority"');
+    expect(html).toContain('data-testid="ideas-calendar-chip-overdue-icon"');
+    expect(html).toContain('data-testid="ideas-calendar-chip-high-icon"');
+  });
+
+  it("offers an explicit add button per day", () => {
+    const html = renderCalendar([]);
+    expect((html.match(/data-testid="ideas-calendar-day-add"/g) ?? []).length).toBe(42);
+    expect(html).toContain('aria-label="New idea on Nov 27"');
   });
 
   it("includes timed items on visible leading grid days in the agenda", () => {
@@ -131,10 +158,8 @@ describe("IdeasCalendar", () => {
     expect(zh).toContain("今天");
   });
 
-  it("shows a dimmed honest empty agenda when the view has no timed items", () => {
-    const html = renderCalendar([
-      ideaFixture({ title: "All day only", dueDate: "2026-11-10" }),
-    ]);
-    expect(html).toContain("No timed ideas in this view.");
+  it("shows a dimmed honest empty agenda when the view has no dated items", () => {
+    const html = renderCalendar([ideaFixture({ title: "Undated only" })]);
+    expect(html).toContain("No dated ideas in this view.");
   });
 });

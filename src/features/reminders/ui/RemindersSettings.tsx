@@ -1,6 +1,6 @@
 import { observer } from "mobx-react-lite";
 import { useEffect } from "react";
-import type { MessageKey } from "@/shared/i18n";
+import { REMINDER_LEAD_LABEL_KEYS } from "@/entities/ideas";
 import { useI18n } from "@/shared/i18n";
 import { Button } from "@/shared/ui/Button";
 import { Card } from "@/shared/ui/Card";
@@ -12,14 +12,6 @@ import { Select } from "@/shared/ui/Select";
 import { useRemindersStore } from "../model/RemindersProvider";
 import type { RemindersStore } from "../model/RemindersStore";
 import { REMINDER_LEADS, type ReminderSettings } from "../model/types";
-
-const LEAD_KEYS: Record<number, MessageKey> = {
-  0: "reminders.lead.none",
-  10: "reminders.lead.10",
-  60: "reminders.lead.60",
-  180: "reminders.lead.180",
-  1440: "reminders.lead.1440",
-};
 
 const STARTUP_ANCHOR = "settings-startup";
 
@@ -113,7 +105,7 @@ export const RemindersSettings = observer(function RemindersSettings({
             >
               {REMINDER_LEADS.map((lead) => (
                 <option key={lead} value={lead}>
-                  {t(LEAD_KEYS[lead] ?? "reminders.lead.none")}
+                  {t(REMINDER_LEAD_LABEL_KEYS[lead])}
                 </option>
               ))}
             </Select>

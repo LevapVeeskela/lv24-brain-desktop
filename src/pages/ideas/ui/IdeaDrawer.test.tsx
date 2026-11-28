@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { REMINDER_LEAD_PRESETS } from "@/entities/ideas";
 import { fakeIdeas } from "../api/fakeIdeas";
 import { renderPage } from "@/test/render";
 import { IdeaDrawer } from "./IdeaDrawer";
@@ -19,6 +20,7 @@ function renderDrawer(index: number, overrides: { error?: string | null } = {}) 
       saving={false}
       error={overrides.error ?? null}
       onSave={() => undefined}
+      onSnooze={async () => "ok" as const}
       onTrash={() => undefined}
       onClose={() => undefined}
     />,
@@ -42,13 +44,13 @@ describe("IdeaDrawer", () => {
     expect(html).toContain('id="idea-due-time"');
     expect(html).toContain('value="18:00"');
     expect(html).toContain('id="idea-reminder"');
-    expect(html).toContain('value="120"');
+    expect(html).toContain('value="120" selected');
     expect(html).toContain('id="idea-tags"');
     expect(html).toContain('value="ui, calendar"');
     expect(html).toContain('id="idea-body"');
     expect(html).toContain("Проверить контраст и клавиатуру.");
     expect(html).toContain("session · opencode");
-    expect(html).toContain("All changes saved.");
+    expect(html).toContain("Changes save automatically.");
     expect(html).toContain("Delete");
     expect(html).toContain('for="idea-title"');
   });
@@ -61,10 +63,59 @@ describe("IdeaDrawer", () => {
     expect(html).toContain("Remind"); // the label, even without a lead
   });
 
-  it("surfaces a save error inside the drawer", () => {
+  it("shows a save error once, as a quiet inline status", () => {
     const html = renderDrawer(1, { error: "write failed" });
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("write failed");
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain('class="notice');
+    expect(html).toContain("Couldn&#x27;t save: write failed");
+    expect((html.match(/write failed/g) ?? []).length).toBe(1);
+  });
+
+  it("uses the idea title as the heading and has no Save button", () => {
+    const html = renderDrawer(1);
+    expect(html).toMatch(/<h2[^>]*>Тёмная тема для календаря<\/h2>/);
+    expect(html).not.toContain("Idea details");
+    expect(html).not.toContain(">Save<");
+    expect(html).toContain('data-testid="idea-drawer-status"');
+    expect(html).toContain('data-testid="idea-drawer-footer"');
+  });
+
+  it("offers the Settings reminder presets plus the idea's custom lead", () => {
+    const html = renderDrawer(1);
+    const select = html.slice(
+      html.indexOf('id="idea-reminder"'),
+      html.indexOf("</select>", html.indexOf('id="idea-reminder"')),
+    );
+    expect(html).toContain('<select id="idea-reminder"');
+    expect((select.match(/<option/g) ?? []).length).toBe(
+      REMINDER_LEAD_PRESETS.length + 1,
+    );
+    expect(select).toContain(">At the due time</option>");
+    expect(select).toContain(">10 minutes before</option>");
+    expect(select).toContain(">1 day before</option>");
+    expect(select).toContain(">120 minutes before</option>");
+    expect(html).not.toContain('type="number"');
+  });
+
+  it("offers snooze for an open idea, with tomorrow wired to the engine phrase", () => {
+    const html = renderDrawer(1);
+    expect(html).toContain('data-testid="idea-drawer-snooze-btn"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-testid="idea-drawer-snooze-menu"');
+    expect(html).toContain('data-until="in 1h"');
+    expect(html).toContain('data-until="tomorrow"');
+    expect(html).toContain('data-until="next week"');
+    expect(html).toContain('data-testid="idea-drawer-snooze-custom-input"');
+  });
+
+  it("hides snooze on done and dropped ideas", () => {
+    expect(renderDrawer(6)).not.toContain("idea-drawer-snooze");
+    expect(renderDrawer(7)).not.toContain("idea-drawer-snooze");
+  });
+
+  it("keeps the completion note compact", () => {
+    const html = renderDrawer(6);
+    expect(html).toMatch(/id="idea-completion-note" class="input idea-note-input"/);
   });
 
   it("offers only valid status transitions and the completion note", () => {

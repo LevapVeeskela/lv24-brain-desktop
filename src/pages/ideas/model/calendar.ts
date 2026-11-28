@@ -1,3 +1,4 @@
+import { dueState } from "@/entities/ideas";
 import {
   isOpenIdeaStatus,
   type Idea,
@@ -30,6 +31,9 @@ export interface CalendarEntry {
   timeLabel: string | null;
   /** Minutes since local midnight; all-day entries sort after timed ones. */
   startMinutes: number;
+  /** The shared `dueState` rule, so the chip and the list agree. */
+  overdue: boolean;
+  high: boolean;
 }
 
 export interface CalendarDay {
@@ -118,7 +122,7 @@ function timeOfDay(value: Date): string {
   ).padStart(2, "0")}`;
 }
 
-function calendarEntry(idea: Idea): CalendarEntry | null {
+function calendarEntry(idea: Idea, now: Date | null): CalendarEntry | null {
   // `someday` is the icebox: a date on it does not schedule it. Focus shows it
   // in Later; the calendar and the ICS export deliberately stay clear of it.
   if (!isOpenIdeaStatus(idea.status)) {
@@ -127,6 +131,10 @@ function calendarEntry(idea: Idea): CalendarEntry | null {
   if (!ideaDueDay(idea)) {
     return null;
   }
+  const markers = {
+    overdue: now !== null && dueState(idea, now) === "overdue",
+    high: idea.priority === "high",
+  };
   if (idea.dueAt) {
     const due = new Date(idea.dueAt);
     if (Number.isNaN(due.getTime())) {
@@ -137,6 +145,7 @@ function calendarEntry(idea: Idea): CalendarEntry | null {
       timed: true,
       timeLabel: timeOfDay(due),
       startMinutes: due.getHours() * 60 + due.getMinutes(),
+      ...markers,
     };
   }
   return {
@@ -144,6 +153,7 @@ function calendarEntry(idea: Idea): CalendarEntry | null {
     timed: false,
     timeLabel: null,
     startMinutes: 24 * 60,
+    ...markers,
   };
 }
 
@@ -175,15 +185,19 @@ export function prioritizeCalendarEntries(
   return next;
 }
 
-/** Buckets due ideas by local date key for the supplied grid days. */
+/**
+ * Buckets due ideas by local date key for the supplied grid days. `now` sets
+ * the overdue marker; without it no entry is marked.
+ */
 export function placeIdeasOnDays(
   ideas: readonly Idea[],
   days: readonly Date[],
+  now: Date | null = null,
 ): Map<string, CalendarEntry[]> {
   const known = new Set(days.map((day) => localDateKey(day)));
   const byKey = new Map<string, CalendarEntry[]>();
   for (const idea of ideas) {
-    const entry = calendarEntry(idea);
+    const entry = calendarEntry(idea, now);
     const dueDay = entry ? ideaDueDay(idea) : null;
     if (!entry || !dueDay) {
       continue;
@@ -213,7 +227,7 @@ export function buildMonthGrid(
   now: Date,
 ): CalendarDay[] {
   const days = monthGridDays(year, month);
-  const byKey = placeIdeasOnDays(ideas, days);
+  const byKey = placeIdeasOnDays(ideas, days, now);
   const first = new Date(year, month, 1);
   const targetYear = first.getFullYear();
   const targetMonth = first.getMonth();
@@ -240,22 +254,32 @@ export function groupCalendarWeeks(
   return weeks;
 }
 
-function sortAgenda(ideas: Idea[]): Idea[] {
-  return ideas.slice().sort((left, right) => {
-    const leftTime = left.dueAt ? Date.parse(left.dueAt) : 0;
-    const rightTime = right.dueAt ? Date.parse(right.dueAt) : 0;
-    if (leftTime !== rightTime) {
-      return leftTime - rightTime;
-    }
-    return left.title.localeCompare(right.title);
-  });
+/** Day, then all-day before timed, then time, then title. */
+function compareAgenda(left: CalendarEntry, right: CalendarEntry): number {
+  const leftDay = left.idea.dueAt
+    ? localDateKey(new Date(left.idea.dueAt))
+    : (left.idea.dueDate ?? "");
+  const rightDay = right.idea.dueAt
+    ? localDateKey(new Date(right.idea.dueAt))
+    : (right.idea.dueDate ?? "");
+  if (leftDay !== rightDay) {
+    return leftDay < rightDay ? -1 : 1;
+  }
+  if (left.timed !== right.timed) {
+    return left.timed ? 1 : -1;
+  }
+  if (left.startMinutes !== right.startMinutes) {
+    return left.startMinutes - right.startMinutes;
+  }
+  return left.idea.title.localeCompare(right.idea.title);
 }
 
 /**
- * Timed, open ideas of the visible six-week grid (leading and trailing days
- * included), grouped relative to today. All-day ideas live in the grid only;
- * the agenda is the "next at 18:00" list. Matching the grid range keeps the
- * agenda and the chips on screen in agreement.
+ * Dated open ideas of the visible six-week grid (leading and trailing days
+ * included), grouped by the shared `dueState` rule: a timed due earlier today
+ * is overdue, like in the list. All-day ideas lead each day, so "today" shows
+ * them before the timed ones. Matching the grid range keeps the agenda and the
+ * chips on screen in agreement.
  */
 export function calendarAgenda(
   ideas: readonly Idea[],
@@ -264,37 +288,52 @@ export function calendarAgenda(
   month: number,
 ): CalendarAgendaGroup[] {
   const grid = monthGridDays(year, month);
-  const firstKey = localDateKey(grid[0]);
-  const lastKey = localDateKey(grid[grid.length - 1]);
-  const buckets: Record<CalendarAgendaKey, Idea[]> = {
+  const byKey = placeIdeasOnDays(ideas, grid, now);
+  const buckets: Record<CalendarAgendaKey, CalendarEntry[]> = {
     overdue: [],
     today: [],
     upcoming: [],
   };
-  for (const idea of ideas) {
-    if (!isOpenIdeaStatus(idea.status) || !idea.dueAt) {
-      continue;
-    }
-    const due = new Date(idea.dueAt);
-    if (Number.isNaN(due.getTime())) {
-      continue;
-    }
-    const key = localDateKey(due);
-    if (key < firstKey || key > lastKey) {
-      continue;
-    }
-    const diff = dayDifference(due, now);
-    if (diff < 0) {
-      buckets.overdue.push(idea);
-    } else if (diff === 0) {
-      buckets.today.push(idea);
-    } else {
-      buckets.upcoming.push(idea);
+  for (const entries of byKey.values()) {
+    for (const entry of entries) {
+      const state = dueState(entry.idea, now);
+      if (state === "overdue") {
+        buckets.overdue.push(entry);
+      } else if (state === "today") {
+        buckets.today.push(entry);
+      } else if (state !== "none") {
+        buckets.upcoming.push(entry);
+      }
     }
   }
   return (["overdue", "today", "upcoming"] as const)
-    .map((key) => ({ key, ideas: sortAgenda(buckets[key]) }))
+    .map((key) => ({
+      key,
+      ideas: buckets[key].sort(compareAgenda).map((entry) => entry.idea),
+    }))
     .filter((group) => group.ideas.length > 0);
+}
+
+/**
+ * Keyboard reschedule: Alt+Left/Right moves a chip by a day, Alt+Up/Down by a
+ * week. Returns the target date key, or null for other keys or a bad key.
+ */
+export function rescheduleKeyTarget(
+  dateKey: string,
+  key: string,
+): string | null {
+  const steps: Record<string, number> = {
+    ArrowLeft: -1,
+    ArrowRight: 1,
+    ArrowUp: -7,
+    ArrowDown: 7,
+  };
+  const step = steps[key];
+  const day = parseLocalDateKey(dateKey);
+  if (step === undefined || !day) {
+    return null;
+  }
+  return localDateKey(addLocalDays(day, step));
 }
 
 /**

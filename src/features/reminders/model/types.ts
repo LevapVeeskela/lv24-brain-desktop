@@ -1,5 +1,10 @@
-/** Lead values offered by the settings screen, in minutes before the due time. */
-export const REMINDER_LEADS = [0, 10, 60, 180, 1440] as const;
+import { REMINDER_LEAD_PRESETS } from "@/entities/ideas";
+
+/**
+ * Lead values offered by the settings screen, in minutes before the due time.
+ * The same list as the idea drawer's per-idea reminder (one definition).
+ */
+export const REMINDER_LEADS = REMINDER_LEAD_PRESETS;
 
 export type NotificationPermission = "granted" | "denied" | "prompt";
 

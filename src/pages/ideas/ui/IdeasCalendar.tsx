@@ -26,12 +26,18 @@ import {
   isCalendarNavigationKey,
   prioritizeCalendarEntries,
   reschedulePatch,
+  rescheduleKeyTarget,
   shiftCalendarMonth,
   weekdayLabels,
   type CalendarAgendaKey,
   type CalendarDay,
+  type CalendarEntry,
 } from "../model/calendar";
-import { formatIdeaDue, localDateKey } from "../model/format";
+import {
+  formatIdeaDue,
+  localDateKey,
+  parseLocalDateKey,
+} from "../model/format";
 
 const agendaKeys: Record<CalendarAgendaKey, MessageKey> = {
   overdue: "ideas.calendar.agenda.overdue",
@@ -51,7 +57,8 @@ export interface IdeasCalendarProps {
 
 /**
  * Zero-dependency month view: Monday-first six-week grid, chips on due days,
- * drag-to-reschedule, timed agenda and an injectable `.ics` export.
+ * drag or Alt+arrow reschedule, a dated agenda (all-day first) and an
+ * injectable `.ics` export.
  */
 export function IdeasCalendar({
   ideas,
@@ -152,6 +159,47 @@ export function IdeasCalendar({
     focusCell(next);
   };
 
+  const moveIdea = (idea: Idea, dayKey: string): void => {
+    const patch = reschedulePatch(idea, dayKey);
+    if (patch) {
+      setRecentMove({ ideaId: idea.id, dayKey });
+      onReschedule(idea.id, patch);
+    }
+  };
+
+  /** Alt+arrows on a focused chip: the keyboard twin of drag-to-reschedule. */
+  const handleChipKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    entry: CalendarEntry,
+    day: CalendarDay,
+  ): void => {
+    if (!event.altKey) {
+      return;
+    }
+    const target = rescheduleKeyTarget(day.key, event.key);
+    const targetDay = target ? parseLocalDateKey(target) : null;
+    if (!target || !targetDay) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    moveIdea(entry.idea, target);
+    if (target < gridFirstKey || target > gridLastKey) {
+      setMonth(calendarMonth(targetDay));
+    }
+    setFocusKey(target);
+  };
+
+  const chipLabel = (entry: CalendarEntry): string => {
+    const parts = [
+      entry.idea.title,
+      entry.timed && entry.timeLabel ? entry.timeLabel : t("ideas.dueAllDay"),
+    ];
+    if (entry.overdue) parts.push(t("ideas.calendar.agenda.overdue"));
+    if (entry.high) parts.push(t("ideas.highPriority"));
+    return parts.join(", ");
+  };
+
   const handleDrop = (
     event: DragEvent<HTMLDivElement>,
     day: CalendarDay,
@@ -163,18 +211,17 @@ export function IdeasCalendar({
       return;
     }
     const idea = ideas.find((item) => item.id === ideaId);
-    if (!idea) {
-      return;
-    }
-    const patch = reschedulePatch(idea, day.key);
-    if (patch) {
-      setRecentMove({ ideaId: idea.id, dayKey: day.key });
-      onReschedule(idea.id, patch);
+    if (idea) {
+      moveIdea(idea, day.key);
     }
   };
 
   return (
-    <section className="ideas-calendar" aria-label={t("ideas.calendar.label")}>
+    <section
+      className="ideas-calendar"
+      aria-label={t("ideas.calendar.label")}
+      data-testid="ideas-calendar-root"
+    >
       <header className="calendar-header">
         <div className="calendar-nav">
           <Button
@@ -206,6 +253,7 @@ export function IdeasCalendar({
         className="calendar-grid"
         role="grid"
         aria-label={t("ideas.calendar.label")}
+        data-testid="ideas-calendar-grid"
         onDragLeave={(event) => {
           // Only leaving the whole grid clears the highlight; per-cell leave
           // arrives after the next cell's dragover and would wipe it.
@@ -269,13 +317,6 @@ export function IdeasCalendar({
                     count: day.entries.length,
                   })}
                   aria-current={day.isToday ? "date" : undefined}
-                  onClick={(event) => {
-                    const target = event.target as HTMLElement;
-                    if (target.closest("button, a")) {
-                      return;
-                    }
-                    onCreateForDay(day.key);
-                  }}
                   onKeyDown={(event) => handleDayKeyDown(event, day)}
                   onDragOver={(event) => {
                     // dragover, not dragenter: it repeats on the actually
@@ -291,9 +332,27 @@ export function IdeasCalendar({
                   }}
                   onDrop={(event) => handleDrop(event, day)}
                 >
-                  <span className="calendar-day-number" aria-hidden="true">
-                    {day.date.getDate()}
-                  </span>
+                  <div className="calendar-day-head">
+                    {/* Mouse twin of Enter on the cell, so it skips the tab order. */}
+                    <button
+                      type="button"
+                      className="calendar-day-add"
+                      tabIndex={-1}
+                      aria-label={t("ideas.calendar.quickDate", {
+                        date: formatCalendarDate(day.key, locale, "short"),
+                      })}
+                      data-testid="ideas-calendar-day-add"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onCreateForDay(day.key);
+                      }}
+                    >
+                      +
+                    </button>
+                    <span className="calendar-day-number" aria-hidden="true">
+                      {day.date.getDate()}
+                    </span>
+                  </div>
                   <div className="calendar-chips">
                     {visible.map((entry) => (
                       <button
@@ -302,16 +361,18 @@ export function IdeasCalendar({
                         className={[
                           "calendar-chip",
                           entry.timed ? "is-timed" : "is-all-day",
+                          entry.overdue ? "is-overdue" : "",
+                          entry.high ? "is-high" : "",
                           drag.ideaId === entry.idea.id ? "is-dragging" : "",
                         ]
                           .filter(Boolean)
                           .join(" ")}
                         draggable
                         title={formatIdeaDue(entry.idea, locale) ?? entry.idea.title}
-                        aria-label={
-                          entry.timed && entry.timeLabel
-                            ? `${entry.idea.title}, ${entry.timeLabel}`
-                            : `${entry.idea.title}, ${t("ideas.dueAllDay")}`
+                        aria-label={chipLabel(entry)}
+                        data-testid="ideas-calendar-chip"
+                        onKeyDown={(event) =>
+                          handleChipKeyDown(event, entry, day)
                         }
                         onClick={(event) => {
                           event.stopPropagation();
@@ -332,6 +393,24 @@ export function IdeasCalendar({
                         }}
                         onDragEnd={() => dispatch({ type: "end" })}
                       >
+                        {entry.overdue ? (
+                          <span
+                            className="calendar-chip-mark is-overdue"
+                            aria-hidden="true"
+                            data-testid="ideas-calendar-chip-overdue-icon"
+                          >
+                            !
+                          </span>
+                        ) : null}
+                        {entry.high ? (
+                          <span
+                            className="calendar-chip-mark is-high"
+                            aria-hidden="true"
+                            data-testid="ideas-calendar-chip-high-icon"
+                          >
+                            ↑
+                          </span>
+                        ) : null}
                         {entry.timeLabel ? (
                           <span className="calendar-chip-time">
                             {entry.timeLabel}
@@ -347,6 +426,7 @@ export function IdeasCalendar({
                       <button
                         type="button"
                         className="calendar-more"
+                        data-testid="ideas-calendar-more-btn"
                         aria-expanded={expanded}
                         aria-label={
                           expanded
@@ -383,6 +463,7 @@ export function IdeasCalendar({
       <section
         className="calendar-agenda"
         aria-labelledby={agendaTitleId}
+        data-testid="ideas-calendar-agenda"
       >
         <h3 id={agendaTitleId}>{t("ideas.calendar.agenda")}</h3>
         {agenda.length === 0 ? (

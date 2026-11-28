@@ -1,12 +1,22 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   IDEA_PRIORITIES,
   IDEA_TAGS_MAX,
   IDEA_TITLE_MAX,
   ideaStatusOptions,
+  isReminderLeadPreset,
+  REMINDER_LEAD_LABEL_KEYS,
+  REMINDER_LEAD_PRESETS,
   type Idea,
   type IdeaUpdateInput,
-} from "@/entities/ideas/model/types";
+} from "@/entities/ideas";
 import { useI18n } from "@/shared/i18n";
 import {
   FOCUSABLE_SELECTOR,
@@ -16,9 +26,9 @@ import {
 import { formatDateTime } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
+import { useFeedback } from "@/shared/ui/Feedback";
 import { Field, FormRow } from "@/shared/ui/Field";
 import { Input } from "@/shared/ui/Input";
-import { Notice } from "@/shared/ui/Notice";
 import { Select } from "@/shared/ui/Select";
 import {
   applyDraftPatch,
@@ -31,6 +41,7 @@ import {
   type IdeaDraft,
 } from "../model/draft";
 import { ideaSourceText } from "../model/format";
+import { snoozeChoices, type IdeaSnoozeResult } from "../model/snooze";
 import { IDEA_PRIORITY_LABEL_KEYS, IDEA_STATUS_LABEL_KEYS } from "./labels";
 
 export interface IdeaProjectOption {
@@ -44,13 +55,35 @@ export interface IdeaDrawerProps {
   saving: boolean;
   error: string | null;
   onSave: (patch: IdeaUpdateInput) => Promise<boolean> | void;
+  /** Absent when the source cannot snooze; the menu is then hidden. */
+  onSnooze?: (until: string) => Promise<IdeaSnoozeResult>;
   onTrash: () => void;
   onClose: () => void;
 }
 
+/** The completion note grows with its text, from two up to six rows. */
+const NOTE_ROWS_MIN = 2;
+const NOTE_ROWS_MAX = 6;
+
+function noteRows(text: string): number {
+  const lines = text.split("\n").length;
+  return Math.min(NOTE_ROWS_MAX, Math.max(NOTE_ROWS_MIN, lines));
+}
+
+/** A lead that is not one of the Settings presets stays selectable as-is. */
+function customLead(reminder: string): number | null {
+  const minutes = Number.parseInt(reminder, 10);
+  return Number.isFinite(minutes) && minutes > 0 && !isReminderLeadPreset(minutes)
+    ? minutes
+    : null;
+}
+
 /**
- * Side drawer for one idea. Fields save on blur/Enter (selects on change) with a
- * dirty guard; Delete moves the idea to trash and the page offers undo.
+ * Side drawer for one idea. One save model: every field autosaves on blur or
+ * Enter (selects on change) and a quiet status line reports it; there is no
+ * Save button. Closing commits a pending edit; only an edit whose save failed
+ * asks before it is discarded. Delete moves the idea to trash and the toast
+ * above the drawer offers undo.
  */
 export function IdeaDrawer({
   idea,
@@ -58,20 +91,32 @@ export function IdeaDrawer({
   saving,
   error,
   onSave,
+  onSnooze,
   onTrash,
   onClose,
 }: IdeaDrawerProps) {
   const { t, locale } = useI18n();
+  const { notify } = useFeedback();
   const headingId = useId();
+  const snoozeMenuId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
+  const snoozeRef = useRef<HTMLDivElement>(null);
   const savesInFlight = useRef(0);
   const baselineRef = useRef<Idea>(idea);
   const [draft, setDraft] = useState<IdeaDraft>(() => toIdeaDraft(idea));
   const [pendingDraft, setPendingDraft] = useState<IdeaDraft | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [savedOnce, setSavedOnce] = useState(false);
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const [snoozeBusy, setSnoozeBusy] = useState(false);
+  const [snoozeText, setSnoozeText] = useState("");
+  const [snoozeConflict, setSnoozeConflict] = useState(false);
   const dirty = draftIsDirty(draft, idea, pendingDraft);
   const source = ideaSourceText(idea);
+  const choices = onSnooze ? snoozeChoices(idea) : [];
+  const showSnooze = choices.length > 0;
+  const custom = customLead(draft.reminder);
 
   useEffect(() => {
     const previous = baselineRef.current;
@@ -111,6 +156,7 @@ export function IdeaDrawer({
 
   const send = (patch: IdeaUpdateInput): void => {
     savesInFlight.current += 1;
+    setSnoozeConflict(false);
     setPendingDraft((current) =>
       applyDraftPatch(current ?? toIdeaDraft(idea), patch),
     );
@@ -118,7 +164,9 @@ export function IdeaDrawer({
       savesInFlight.current = Math.max(0, savesInFlight.current - 1);
       if (!ok) {
         setPendingDraft(null);
+        return;
       }
+      setSavedOnce(true);
     });
   };
 
@@ -137,29 +185,25 @@ export function IdeaDrawer({
     send(patch);
   };
 
+  /** Commits whatever is still unsaved, as the blur would have. */
   const commitAll = (): void => {
     const patch = draftPatch(draft, idea);
     if (!patch) {
       setDraft(toIdeaDraft(idea));
       return;
     }
-    setDraft((current) => {
-      const next = applyDraftPatch(current, patch);
-      if (!next.title.trim()) {
-        next.title = idea.title;
-      }
-      if (!next.projectId.trim()) {
-        next.projectId = idea.projectId;
-      }
-      return next;
-    });
     send(patch);
   };
 
+  // Autosave means closing keeps a pending edit. Only an edit whose save just
+  // failed would be lost silently, so that case still asks first.
   const requestClose = (): void => {
-    if (dirty) {
+    if (dirty && error) {
       setDiscardOpen(true);
       return;
+    }
+    if (dirty) {
+      commitAll();
     }
     onClose();
   };
@@ -172,6 +216,36 @@ export function IdeaDrawer({
       }
     };
 
+  const closeSnoozeMenu = (): void => {
+    setSnoozeOpen(false);
+    snoozeRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  };
+
+  const snooze = async (until: string): Promise<void> => {
+    const phrase = until.trim();
+    if (!onSnooze || !phrase || snoozeBusy) {
+      return;
+    }
+    setSnoozeBusy(true);
+    setSnoozeConflict(false);
+    const result = await onSnooze(phrase);
+    setSnoozeBusy(false);
+    if (result === "ok") {
+      setSnoozeText("");
+      closeSnoozeMenu();
+      notify(t("ideas.snooze.done", { title: idea.title }), "success");
+      return;
+    }
+    // A conflict refetched the idea: say so quietly. Other failures arrive
+    // through `error` and the same status line.
+    setSnoozeConflict(result === "conflict");
+  };
+
+  const onSnoozeSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    void snooze(snoozeText);
+  };
+
   const onDrawerKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -181,11 +255,11 @@ export function IdeaDrawer({
         setDiscardOpen(false);
         return;
       }
-      if (dirty) {
-        setDiscardOpen(true);
+      if (snoozeOpen) {
+        closeSnoozeMenu();
         return;
       }
-      onClose();
+      requestClose();
       return;
     }
     if (event.key !== "Tab") {
@@ -197,7 +271,7 @@ export function IdeaDrawer({
     }
     const focusable = [
       ...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-    ];
+    ].filter((element) => !element.closest("[hidden]"));
     const current = focusable.indexOf(document.activeElement as HTMLElement);
     const next = wrappedFocusableIndex(
       focusable.length,
@@ -209,6 +283,21 @@ export function IdeaDrawer({
       focusable[next]?.focus();
     }
   };
+
+  const statusText = (): string => {
+    if (saving || snoozeBusy) {
+      return snoozeBusy ? t("ideas.snooze.busy") : t("ideas.saving");
+    }
+    if (error) {
+      return t("ideas.saveFailed", { error });
+    }
+    if (snoozeConflict) {
+      return t("ideas.snooze.conflict");
+    }
+    return savedOnce ? t("ideas.saved") : t("ideas.autosave");
+  };
+  const statusClasses = ["idea-drawer-status", "small"];
+  statusClasses.push(error || snoozeConflict ? "is-problem" : "muted");
 
   return (
     <>
@@ -223,19 +312,28 @@ export function IdeaDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
+        data-testid="idea-drawer-root"
         onKeyDown={onDrawerKeyDown}
       >
         <div className="idea-drawer-header">
-          <div>
+          <div className="idea-drawer-heading">
             <p className="eyebrow">{t("nav.ideas")}</p>
-            <h2 id={headingId}>{t("ideas.drawerTitle")}</h2>
+            <h2
+              id={headingId}
+              className="idea-drawer-title"
+              data-testid="idea-drawer-title"
+            >
+              {idea.title}
+            </h2>
           </div>
-          <Button aria-label={t("common.close")} onClick={requestClose}>
+          <Button
+            aria-label={t("common.close")}
+            data-testid="idea-drawer-close-btn"
+            onClick={requestClose}
+          >
             {t("common.close")}
           </Button>
         </div>
-
-        {error ? <Notice variant="error">{error}</Notice> : null}
 
         <div className="idea-drawer-body">
           <Field id="idea-title" label={t("ideas.titleLabel")}>
@@ -301,6 +399,27 @@ export function IdeaDrawer({
             </Field>
           </FormRow>
 
+          {draft.status === "done" || draft.status === "dropped" ? (
+            <Field
+              id="idea-completion-note"
+              label={t("ideas.completionNote")}
+              hint={t("ideas.completionNoteHint")}
+            >
+              <textarea
+                id="idea-completion-note"
+                className="input idea-note-input"
+                aria-describedby="idea-completion-note-hint"
+                data-testid="idea-drawer-completion-note"
+                rows={noteRows(draft.completionNote)}
+                value={draft.completionNote}
+                onChange={(event) =>
+                  update({ completionNote: event.target.value })
+                }
+                onBlur={() => commit("completionNote")}
+              />
+            </Field>
+          ) : null}
+
           <Field id="idea-project" label={t("common.project")} hint={t("ideas.projectHint")}>
             <Input
               id="idea-project"
@@ -348,18 +467,36 @@ export function IdeaDrawer({
             label={t("ideas.reminderLabel")}
             hint={t("ideas.reminderHint")}
           >
-            <Input
+            <Select
               id="idea-reminder"
-              type="number"
-              min={0}
-              step={10}
-              placeholder="0"
               aria-describedby="idea-reminder-hint"
+              data-testid="idea-drawer-reminder-select"
               value={draft.reminder}
-              onChange={(event) => update({ reminder: event.target.value })}
-              onBlur={() => commit("reminder")}
-              onKeyDown={onEnter("reminder")}
-            />
+              onChange={(event) => {
+                const reminder = event.target.value;
+                update({ reminder });
+                const patch = draftFieldPatch(
+                  { ...draft, reminder },
+                  idea,
+                  "reminder",
+                );
+                if (patch) {
+                  send(patch);
+                }
+              }}
+            >
+              {REMINDER_LEAD_PRESETS.map((lead) => (
+                // Lead 0 is "at the due time", which an idea stores as no lead.
+                <option key={lead} value={lead === 0 ? "" : String(lead)}>
+                  {t(REMINDER_LEAD_LABEL_KEYS[lead])}
+                </option>
+              ))}
+              {custom !== null ? (
+                <option value={String(custom)}>
+                  {t("ideas.reminderCustom", { count: custom })}
+                </option>
+              ) : null}
+            </Select>
           </Field>
 
           <Field
@@ -388,26 +525,6 @@ export function IdeaDrawer({
             />
           </Field>
 
-          {draft.status === "done" || draft.status === "dropped" ? (
-            <Field
-              id="idea-completion-note"
-              label={t("ideas.completionNote")}
-              hint={t("ideas.completionNoteHint")}
-            >
-              <textarea
-                id="idea-completion-note"
-                className="input idea-body-input"
-                aria-describedby="idea-completion-note-hint"
-                rows={2}
-                value={draft.completionNote}
-                onChange={(event) =>
-                  update({ completionNote: event.target.value })
-                }
-                onBlur={() => commit("completionNote")}
-              />
-            </Field>
-          ) : null}
-
           <dl className="details idea-meta">
             <dt>{t("ideas.sourceLabel")}</dt>
             <dd>{source ?? t("common.none")}</dd>
@@ -416,27 +533,83 @@ export function IdeaDrawer({
             <dt>{t("ideas.updatedLabel")}</dt>
             <dd>{formatDateTime(idea.updatedAt, locale)}</dd>
           </dl>
-
-          <div className="idea-drawer-savebar">
-            <span className="muted small" role="status">
-              {dirty ? t("ideas.dirty") : t("ideas.clean")}
-            </span>
-            <Button
-              variant="primary"
-              loading={saving}
-              disabled={!dirty}
-              onClick={commitAll}
-            >
-              {saving ? t("ideas.saving") : t("common.save")}
-            </Button>
-          </div>
         </div>
 
-        <div className="idea-drawer-actions">
-          <Button variant="danger" disabled={saving} onClick={onTrash}>
+        <div className="idea-drawer-footer" data-testid="idea-drawer-footer">
+          <span
+            className={statusClasses.join(" ")}
+            role="status"
+            data-testid="idea-drawer-status"
+          >
+            {statusText()}
+          </span>
+          {showSnooze ? (
+            <div className="idea-snooze" ref={snoozeRef}>
+              <Button
+                aria-expanded={snoozeOpen}
+                aria-controls={snoozeMenuId}
+                disabled={saving}
+                loading={snoozeBusy}
+                data-testid="idea-drawer-snooze-btn"
+                onClick={() => setSnoozeOpen((open) => !open)}
+              >
+                {t("ideas.snooze")}
+              </Button>
+              <div
+                id={snoozeMenuId}
+                className="idea-snooze-menu"
+                role="group"
+                aria-label={t("ideas.snooze.menu")}
+                data-testid="idea-drawer-snooze-menu"
+                hidden={!snoozeOpen}
+              >
+                {choices.map((choice) => (
+                  <button
+                    key={choice.until}
+                    type="button"
+                    className="idea-snooze-option"
+                    data-until={choice.until}
+                    data-testid={choice.testId}
+                    disabled={snoozeBusy}
+                    onClick={() => void snooze(choice.until)}
+                  >
+                    {t(choice.labelKey)}
+                  </button>
+                ))}
+                <form className="idea-snooze-custom" onSubmit={onSnoozeSubmit}>
+                  <label htmlFor={`${snoozeMenuId}-custom`} className="small muted">
+                    {t("ideas.snooze.custom")}
+                  </label>
+                  <div className="idea-snooze-custom-row">
+                    <Input
+                      id={`${snoozeMenuId}-custom`}
+                      value={snoozeText}
+                      placeholder={t("ideas.snooze.customPlaceholder")}
+                      data-testid="idea-drawer-snooze-custom-input"
+                      onChange={(event) => setSnoozeText(event.target.value)}
+                    />
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={!snoozeText.trim() || snoozeBusy}
+                      data-testid="idea-drawer-snooze-apply-btn"
+                    >
+                      {t("ideas.snooze.apply")}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          ) : null}
+          <Button
+            variant="danger"
+            disabled={saving}
+            title={t("ideas.deleteHint")}
+            data-testid="idea-drawer-delete-btn"
+            onClick={onTrash}
+          >
             {t("common.delete")}
           </Button>
-          <span className="muted small">{t("ideas.deleteHint")}</span>
         </div>
       </aside>
 

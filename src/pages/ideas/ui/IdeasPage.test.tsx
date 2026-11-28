@@ -213,11 +213,11 @@ describe("IdeasPage", () => {
     const html = renderPage(<IdeasPage ideas={ideas} projects={projects} />);
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
-    expect(html).toContain("Idea details");
+    expect(html).toContain(`data-testid="idea-drawer-title">${target.title}</h2>`);
     expect(html).toContain('id="idea-title"');
     expect(html).toContain("Тёмная тема для календаря");
     expect(html).toContain('id="idea-project"');
-    expect(html).toContain("All changes saved.");
+    expect(html).toContain("Changes save automatically.");
     expect(html).toContain(">Delete</button>");
     expect(html).toContain(`data-idea-id="${target.id}"`);
   });

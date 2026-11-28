@@ -58,7 +58,9 @@
   --radius-pill: 999px;
   --motion-fast: 150ms;
   --motion-progress: 700ms;
-  --layer-feedback: 20;
+  --z-drawer: 30;
+  --z-toast: 40;
+  --layer-feedback: var(--z-toast);
   --layer-skip: 100;
   --control-check: 24px;
   --control-min: 32px;
@@ -2643,21 +2645,20 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 .idea-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  z-index: var(--z-drawer);
   background: var(--backdrop);
 }
 
+/* Header, scrolling body and a footer that always stays in view. */
 .idea-drawer {
   position: fixed;
   inset-block: 0;
   inset-inline-end: 0;
-  z-index: 31;
+  z-index: calc(var(--z-drawer) + 1);
   width: min(440px, 100vw);
-  padding: var(--space-5);
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  overflow: hidden;
   border-inline-start: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
@@ -2669,17 +2670,33 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) var(--space-3);
+  border-bottom: 1px solid var(--border);
 }
 
-.idea-drawer-header h2 {
+.idea-drawer-heading {
+  min-width: 0;
+}
+
+.idea-drawer-title {
+  display: -webkit-box;
   margin: 0;
+  overflow: hidden;
   font-size: var(--text-lg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .idea-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  overflow-y: auto;
 }
 
 .idea-body-input {
@@ -2688,27 +2705,96 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   font: inherit;
 }
 
+/* The completion note is a short line that grows with its text. */
+.idea-note-input {
+  min-height: 0;
+  resize: vertical;
+  font: inherit;
+  field-sizing: content;
+}
+
 .idea-meta {
   margin: 0;
 }
 
-.idea-drawer-savebar {
+.idea-drawer-footer {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.idea-drawer-status {
+  flex: 1 1 14ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.idea-drawer-status.is-problem {
+  color: var(--warning);
+}
+
+.idea-snooze {
+  position: relative;
+}
+
+.idea-snooze-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: 1;
+  width: min(300px, calc(100vw - 2 * var(--space-4)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-dialog);
+}
+
+.idea-snooze-menu[hidden] {
+  display: none;
+}
+
+.idea-snooze-option {
+  min-height: var(--control-min);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.idea-snooze-option:hover {
+  background: var(--surface-hover);
+}
+
+.idea-snooze-custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
 }
 
-.idea-drawer-actions {
+.idea-snooze-custom-row {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  margin-top: auto;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
+  gap: var(--space-2);
+}
+
+.idea-snooze-custom-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .idea-preview-list {
@@ -2786,12 +2872,14 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   text-align: center;
 }
 
+/* One grid-line layer: 1px gaps over the border colour; cells carry no border. */
 .calendar-grid {
   display: flex;
   flex-direction: column;
+  gap: 1px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  border-radius: var(--radius-lg);
+  background: var(--border);
   overflow: hidden;
 }
 
@@ -2799,21 +2887,16 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 .calendar-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-
-.calendar-weekdays {
-  border-bottom: 1px solid var(--border);
-  background: var(--inset);
+  gap: 1px;
 }
 
 .calendar-weekday {
   padding: var(--space-1) var(--space-2);
+  background: var(--inset);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-weight: 600;
   text-align: center;
-  text-transform: uppercase;
 }
 
 .calendar-day {
@@ -2821,19 +2904,10 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
-  min-height: 84px;
-  padding: var(--space-1) var(--space-2) var(--space-2);
-  border-bottom: 1px solid var(--border);
-  border-inline-end: 1px solid var(--border);
+  min-height: calc(var(--control-min) * 2.75);
+  padding: var(--space-1) var(--space-1) var(--space-2);
+  background: var(--surface);
   transition: background var(--motion-fast) ease;
-}
-
-.calendar-day:nth-child(7n) {
-  border-inline-end: 0;
-}
-
-.calendar-week:last-child .calendar-day {
-  border-bottom: 0;
 }
 
 .calendar-day.is-outside {
@@ -2844,13 +2918,9 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   opacity: 0.55;
 }
 
-.calendar-day.is-today {
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
-
 .calendar-day.is-drop {
   background: var(--accent-subtle);
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent-border);
 }
 
 .calendar-day:focus-visible {
@@ -2858,15 +2928,53 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   outline-offset: -2px;
 }
 
+.calendar-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.calendar-day-add {
+  width: var(--space-5);
+  height: var(--space-5);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.calendar-day:hover .calendar-day-add,
+.calendar-day:focus-within .calendar-day-add,
+.calendar-day-add:focus-visible {
+  opacity: 1;
+}
+
+.calendar-day-add:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+@media (hover: none) {
+  .calendar-day-add {
+    opacity: 1;
+  }
+}
+
 .calendar-day-number {
-  align-self: flex-end;
+  margin-inline-start: auto;
   min-width: 20px;
   padding: 0 var(--space-1);
   border-radius: var(--radius-pill);
   color: var(--text-muted);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: 600;
   text-align: center;
 }
 
@@ -2884,12 +2992,12 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 
 .calendar-chip {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-1);
   width: 100%;
   min-width: 0;
   padding: 0 var(--space-1);
-  border: 1px solid var(--accent-border);
+  border: 0;
   border-radius: var(--radius-sm);
   background: var(--accent-subtle);
   color: var(--text);
@@ -2900,9 +3008,30 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   cursor: grab;
 }
 
-.calendar-chip.is-all-day {
-  border-color: var(--border);
-  background: var(--inset);
+.calendar-chip:hover {
+  background: var(--surface-hover);
+}
+
+.calendar-chip:focus-visible {
+  outline-offset: 1px;
+}
+
+/* Overdue: warning tint plus a "!" mark; high priority: a "↑" mark. */
+.calendar-chip.is-overdue {
+  background: var(--warning-subtle);
+}
+
+.calendar-chip-mark {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.calendar-chip-mark.is-overdue {
+  color: var(--warning);
+}
+
+.calendar-chip-mark.is-high {
+  color: var(--danger);
 }
 
 .calendar-chip.is-dragging {
@@ -2914,13 +3043,17 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   flex: 0 0 auto;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: 600;
 }
 
+/* Two lines before the ellipsis keep narrow cells readable. */
 .calendar-chip-title {
+  display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .calendar-more {
@@ -2966,11 +3099,9 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 }
 
 .calendar-agenda h3 {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 600;
 }
 
 .calendar-agenda-group {
@@ -2983,7 +3114,7 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   padding-inline-start: var(--space-1);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .calendar-agenda-list {
@@ -3074,11 +3205,11 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 
 @media (max-width: 780px) {
   .calendar-day {
-    min-height: 64px;
-    padding: var(--space-1);
+    min-height: calc(var(--control-min) * 2.25);
+    padding: var(--space-1) 2px;
   }
-  .calendar-chip {
-    font-size: var(--text-xs);
+  .calendar-chip-time {
+    display: none;
   }
   .calendar-month {
     font-size: var(--text-md);
@@ -3092,9 +3223,20 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   .ideas-search {
     flex-basis: 140px;
   }
+  /* Keep a strip of the page visible so the drawer still reads as a layer. */
+  .idea-drawer {
+    width: min(440px, calc(100vw - var(--space-8)));
+  }
+  .idea-drawer-header,
+  .idea-drawer-body,
+  .idea-drawer-footer {
+    padding-inline: var(--space-4);
+  }
+}
+
+@media (max-width: 480px) {
   .idea-drawer {
     width: 100vw;
-    padding: var(--space-4);
   }
 }
 
@@ -3122,13 +3264,16 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   .idea-drawer {
     border-color: CanvasText;
   }
+  .calendar-grid {
+    background: CanvasText;
+  }
   .calendar-grid,
-  .calendar-day,
-  .calendar-chip,
   .calendar-agenda-item {
     border-color: CanvasText;
   }
-  .calendar-day.is-today,
+  .calendar-chip {
+    outline: 1px solid CanvasText;
+  }
   .calendar-day.is-drop {
     outline: 2px solid Highlight;
     box-shadow: none;

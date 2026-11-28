@@ -165,6 +165,19 @@ const extraIdeas: Idea[] = [
     completedAt: ideaStamp, source: { type: "manual" }, createdAt: ideaStamp, updatedAt: ideaStamp,
   },
 ];
+// A crowded day for the calendar `+N` control (1.9 task 16).
+const crowdedTitles = locale === "zh"
+  ? ["买牛奶", "预约理发", "备份笔记本"]
+  : locale === "ru"
+    ? ["Купить молоко", "Записаться в барбершоп", "Сделать бэкап ноутбука"]
+    : ["Buy milk", "Book a haircut", "Back up the laptop"];
+crowdedTitles.forEach((title, index) => {
+  extraIdeas.push({
+    id: `idea-fixture-crowded-${index}-01jcs000000000000000000`, projectId: "personal",
+    title, status: "open", priority: "normal", dueDate: dayKey(2), tags: [], body: "",
+    source: { type: "manual" }, createdAt: ideaStamp, updatedAt: ideaStamp,
+  });
+});
 const ideasSource = createFakeIdeasSource({
   now: () => new Date(),
   ideas: state === "empty" ? [] : [...fakeIdeas(ideasNow), ...extraIdeas],
@@ -191,6 +204,49 @@ function ideaFilter(search: URLSearchParams): IdeaFilter {
   };
 }
 
+/**
+ * Mock of POST /v1/ideas/{id}/snooze for the presets ("in 1h", "tomorrow",
+ * "next week" = next Monday strictly after today) and YYYY-MM-DD. It keeps the
+ * engine's shape rule: all-day stays all-day, timed keeps its time of day.
+ * Other phrases answer 400 like the engine does for an unknown phrase.
+ */
+async function snoozeFixture(id: string, until: string) {
+  const idea = await ideasSource.get(id);
+  if (idea.status === "done" || idea.status === "dropped") {
+    return response({ error: { code: "validation", message: `cannot snooze a ${idea.status} idea; reopen it first` } }, 400);
+  }
+  const now = new Date();
+  const phrase = until.trim().toLowerCase();
+  let target: Date | null = null;
+  let timedTarget = false;
+  if (phrase === "in 1h") {
+    target = new Date(now.getTime() + 3_600_000);
+    timedTarget = true;
+  } else if (phrase === "tomorrow") {
+    target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  } else if (phrase === "next week") {
+    const ahead = ((8 - now.getDay()) % 7) || 7;
+    target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead);
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(phrase)) {
+    const [year, month, day] = phrase.split("-").map(Number);
+    target = new Date(year, month - 1, day);
+  }
+  if (!target) {
+    return response({ error: { code: "validation", message: `"${until}": want today, tomorrow, YYYY-MM-DD or a phrase` } }, 400);
+  }
+  const key = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, "0")}-${String(target.getDate()).padStart(2, "0")}`;
+  let patch: { dueDate?: string | null; dueAt?: string | null };
+  if (idea.dueDate) {
+    patch = { dueDate: key, dueAt: null };
+  } else if (idea.dueAt && !timedTarget) {
+    const old = new Date(idea.dueAt);
+    patch = { dueAt: new Date(target.getFullYear(), target.getMonth(), target.getDate(), old.getHours(), old.getMinutes()).toISOString(), dueDate: null };
+  } else {
+    patch = timedTarget ? { dueAt: target.toISOString(), dueDate: null } : { dueDate: key, dueAt: null };
+  }
+  return response({ idea: ideaWire(await ideasSource.update(id, patch)) });
+}
+
 async function ideasApi(method: string, path: string, search: URLSearchParams, rawBody: unknown) {
   const body = (typeof rawBody === "string" && rawBody ? JSON.parse(rawBody) : {}) as Record<string, unknown>;
   if (path === "/v1/ideas" && method === "GET") {
@@ -208,6 +264,8 @@ async function ideasApi(method: string, path: string, search: URLSearchParams, r
   }
   if (path === "/v1/ideas/brief") return response({ overdue: [], today: [], week: [], open_count: 0 });
   if (path === "/v1/ideas/ical") return { status: 200, contentType: "text/calendar", body: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n" };
+  const snoozeMatch = path.match(/^\/v1\/ideas\/([^/]+)\/snooze$/);
+  if (snoozeMatch && method === "POST") return snoozeFixture(decodeURIComponent(snoozeMatch[1]), String(body.until ?? ""));
   const match = path.match(/^\/v1\/ideas\/([^/]+)(\/restore)?$/);
   if (!match) return null;
   const id = decodeURIComponent(match[1]);

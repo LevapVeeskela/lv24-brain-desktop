@@ -14,6 +14,7 @@ import {
   monthGridDays,
   prioritizeCalendarEntries,
   reschedulePatch,
+  rescheduleKeyTarget,
   shiftCalendarMonth,
   weekdayLabels,
 } from "./calendar";
@@ -225,7 +226,7 @@ describe("calendar grid", () => {
 });
 
 describe("calendar agenda", () => {
-  it("groups timed grid items into overdue, today and upcoming", () => {
+  it("groups dated grid items into overdue, today and upcoming", () => {
     const ideas = [
       timed(-2, 9, 0, "Overdue task"),
       timed(0, 18, 0, "Today task"),
@@ -250,7 +251,33 @@ describe("calendar agenda", () => {
     ]);
     expect(groups[0].ideas.map((idea) => idea.title)).toEqual(["Overdue task"]);
     expect(groups[1].ideas.map((idea) => idea.title)).toEqual(["Today task"]);
-    expect(groups[2].ideas.map((idea) => idea.title)).toEqual(["Upcoming task"]);
+    expect(groups[2].ideas.map((idea) => idea.title)).toEqual([
+      "All day item",
+      "Upcoming task",
+    ]);
+  });
+
+  it("lists today's all-day items first and classifies with dueState", () => {
+    const ideas = [
+      timed(0, 18, 0, "Evening"),
+      timed(0, 15, 0, "Afternoon"),
+      // 09:00 is before noon: the shared due rule calls it overdue.
+      timed(0, 9, 0, "Morning, missed"),
+      ideaFixture({ title: "Today all-day", dueDate: "2026-11-27" }),
+      ideaFixture({ title: "Yesterday all-day", dueDate: "2026-11-26" }),
+    ];
+    const groups = calendarAgenda(ideas, now, 2026, 10);
+    const today = groups.find((group) => group.key === "today");
+    expect(today?.ideas.map((idea) => idea.title)).toEqual([
+      "Today all-day",
+      "Afternoon",
+      "Evening",
+    ]);
+    const overdue = groups.find((group) => group.key === "overdue");
+    expect(overdue?.ideas.map((idea) => idea.title)).toEqual([
+      "Yesterday all-day",
+      "Morning, missed",
+    ]);
   });
 
   it("includes the visible leading and trailing grid days only", () => {
@@ -258,6 +285,7 @@ describe("calendar agenda", () => {
       timedOn("2026-10-26", 9, "Leading Monday"),
       timedOn("2026-12-06", 18, "Trailing Sunday"),
       timedOn("2026-12-07", 9, "Next month"),
+      ideaFixture({ title: "All-day next month", dueDate: "2026-12-07" }),
     ];
     const groups = calendarAgenda(ideas, now, 2026, 10);
     const titles = groups.flatMap((group) =>
@@ -266,11 +294,55 @@ describe("calendar agenda", () => {
     expect(titles).toContain("Leading Monday");
     expect(titles).toContain("Trailing Sunday");
     expect(titles).not.toContain("Next month");
+    expect(titles).not.toContain("All-day next month");
   });
 
-  it("returns no groups when the grid has no timed items", () => {
-    const allDay = [ideaFixture({ title: "All day", dueDate: "2026-11-28" })];
-    expect(calendarAgenda(allDay, now, 2026, 10)).toEqual([]);
+  it("returns no groups when the grid has no dated open items", () => {
+    const quiet = [
+      ideaFixture({ title: "Undated" }),
+      ideaFixture({ title: "Icebox", status: "someday", dueDate: "2026-11-28" }),
+    ];
+    expect(calendarAgenda(quiet, now, 2026, 10)).toEqual([]);
+  });
+});
+
+describe("calendar chip markers", () => {
+  it("marks overdue and high-priority entries with the shared due rule", () => {
+    const ideas = [
+      ideaFixture({ id: "late", title: "Late", dueDate: "2026-11-25" }),
+      ideaFixture({
+        id: "missed",
+        title: "Missed this morning",
+        dueAt: new Date(2026, 10, 27, 9).toISOString(),
+      }),
+      ideaFixture({
+        id: "urgent",
+        title: "Urgent",
+        priority: "high",
+        dueDate: "2026-11-28",
+      }),
+      ideaFixture({ id: "calm", title: "Calm", dueDate: "2026-11-28" }),
+    ];
+    const grid = buildMonthGrid(2026, 10, ideas, now);
+    const entry = (id: string) =>
+      grid.flatMap((day) => day.entries).find((item) => item.idea.id === id);
+    expect(entry("late")?.overdue).toBe(true);
+    expect(entry("missed")?.overdue).toBe(true);
+    expect(entry("urgent")?.overdue).toBe(false);
+    expect(entry("urgent")?.high).toBe(true);
+    expect(entry("calm")?.high).toBe(false);
+    expect(entry("calm")?.overdue).toBe(false);
+  });
+});
+
+describe("calendar keyboard reschedule", () => {
+  it("moves a chip by a day with Alt+Left/Right and a week with Alt+Up/Down", () => {
+    expect(rescheduleKeyTarget("2026-11-30", "ArrowRight")).toBe("2026-12-01");
+    expect(rescheduleKeyTarget("2026-12-01", "ArrowLeft")).toBe("2026-11-30");
+    expect(rescheduleKeyTarget("2026-11-27", "ArrowDown")).toBe("2026-12-04");
+    expect(rescheduleKeyTarget("2026-11-27", "ArrowUp")).toBe("2026-11-20");
+    expect(rescheduleKeyTarget("2026-11-27", "Home")).toBeNull();
+    expect(rescheduleKeyTarget("not-a-date", "ArrowLeft")).toBeNull();
   });
 });
 

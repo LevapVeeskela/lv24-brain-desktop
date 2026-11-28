@@ -677,6 +677,11 @@ export const IdeasPage = observer(function IdeasPage({
           saving={drawerSaving}
           error={ideas.actionError}
           onSave={(patch) => ideas.save(drawerIdea.id, patch)}
+          onSnooze={
+            ideas.canSnooze
+              ? (until) => ideas.snooze(drawerIdea.id, until)
+              : undefined
+          }
           onTrash={() => void ideas.trash(drawerIdea.id)}
           onClose={closeDrawer}
         />
