@@ -11,6 +11,7 @@ vi.mock("../api/settingsApi", () => ({
     checkUpdate: vi.fn(),
     installUpdate: vi.fn(),
     secretNames: vi.fn(),
+    setLocale: vi.fn(async () => undefined),
   },
 }));
 
@@ -24,6 +25,24 @@ describe("SettingsStore", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     listenMock.mockResolvedValue(vi.fn());
+  });
+
+  it("pushes the locale to Rust on start and on every change", async () => {
+    const store = new SettingsStore();
+    await vi.waitFor(() => {
+      expect(settingsApi.setLocale).toHaveBeenCalledWith(store.locale);
+    });
+    store.setLocale("zh");
+    await vi.waitFor(() => {
+      expect(settingsApi.setLocale).toHaveBeenLastCalledWith("zh");
+    });
+  });
+
+  it("a failed locale push is ignored", async () => {
+    vi.mocked(settingsApi.setLocale).mockRejectedValueOnce(new Error("no tauri"));
+    const store = new SettingsStore();
+    store.setLocale("ru");
+    expect(store.locale).toBe("ru");
   });
 
   it("tracks download progress and switches to restarting at 100%", async () => {

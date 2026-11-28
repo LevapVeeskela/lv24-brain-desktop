@@ -28,6 +28,8 @@ const COMMANDS: &[&str] = &[
     "reminders_fallbacks_get",
     "reminders_fallback_dismiss",
     "ideas_test_notification",
+    // Main window UI language for the toast button titles.
+    "app_locale_set",
     "deep_link_take",
     // Notes window (Task 18) and capture window (Task 21).
     "notes_window_open",

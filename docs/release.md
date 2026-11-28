@@ -109,7 +109,8 @@ The toast checks need an installed build (the plugin sets the AppUserModelID onl
     toast for the old due, exactly one an hour later); Tomorrow keeps the time of day; Done...
     opens the drawer with "Mark this idea as done?" (Cancel leaves it open). An all-day idea shows
     Tomorrow and Done... only. A body click opens the idea without a prompt. With titles hidden the
-    toast reads "Idea reminder" with the same buttons. With the engine paused, Snooze fails, logs a
+    toast reads "Idea reminder" with the same buttons. Switch the UI to ru or zh: the next toast's
+    buttons read "Отложить на 1 ч / На завтра / Готово…" or "推迟 1 小时 / 明天 / 完成…". With the engine paused, Snooze fails, logs a
     warning and opens the idea.
 11. **Known Windows limits (expect, do not file).** A button clicked from the Action Center may not
     be reported, and blocking notifications in Windows Settings queues no in-app banner, because

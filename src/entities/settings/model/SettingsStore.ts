@@ -15,6 +15,17 @@ import type {
   UpdateStage,
 } from "./types";
 
+/**
+ * Rust labels the reminder toast buttons in this language. Best effort: the
+ * design preview and tests have no Tauri, and a failure only keeps the
+ * previous toast language.
+ */
+function pushLocale(locale: Locale): void {
+  void Promise.resolve()
+    .then(() => settingsApi.setLocale(locale))
+    .catch(() => undefined);
+}
+
 export class SettingsStore {
   locale: Locale;
   update: UpdateInfo | null = null;
@@ -33,6 +44,7 @@ export class SettingsStore {
     this.locale = detectLocale();
     applyDocumentLocale(this.locale);
     makeAutoObservable(this, {}, { autoBind: true });
+    pushLocale(this.locale);
   }
 
   get updatePercent(): number | null {
@@ -73,6 +85,7 @@ export class SettingsStore {
     this.locale = locale;
     persistLocale(locale);
     applyDocumentLocale(locale);
+    pushLocale(locale);
   }
 
   async checkUpdate(): Promise<void> {

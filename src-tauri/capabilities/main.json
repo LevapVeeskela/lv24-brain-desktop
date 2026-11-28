@@ -28,6 +28,7 @@
     "allow-reminders-fallbacks-get",
     "allow-reminders-fallback-dismiss",
     "allow-ideas-test-notification",
+    "allow-app-locale-set",
     "allow-deep-link-take",
     "allow-notes-window-open",
     "allow-capture-settings-get",

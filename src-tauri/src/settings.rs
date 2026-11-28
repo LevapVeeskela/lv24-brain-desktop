@@ -171,6 +171,9 @@ pub struct Settings {
     /// Quick-capture hotkey fields stay flat in the JSON.
     #[serde(flatten)]
     pub capture: CaptureSettings,
+    /// The main window's UI language (`en`, `ru`, `zh`), pushed by the
+    /// webview; Rust uses it for the toast button titles.
+    pub locale: Option<String>,
 }
 
 /// Cheap to clone: every clone shares the same file path and mutex, so the
@@ -273,6 +276,15 @@ impl SettingsStore {
         self.persist(&settings)
     }
 
+    pub fn set_locale(&self, locale: Option<String>) -> AppResult<()> {
+        let mut settings = self.settings.lock().unwrap();
+        if settings.locale == locale {
+            return Ok(());
+        }
+        settings.locale = locale;
+        self.persist(&settings)
+    }
+
     fn persist(&self, settings: &Settings) -> AppResult<()> {
         write_json_atomic(&self.path, settings)
     }
@@ -281,6 +293,19 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn locale_round_trips_and_defaults_to_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let store = SettingsStore::load(path.clone()).unwrap();
+        assert_eq!(store.get().locale, None);
+        store.set_locale(Some("ru".to_string())).unwrap();
+        assert_eq!(
+            SettingsStore::load(path).unwrap().get().locale.as_deref(),
+            Some("ru")
+        );
+    }
 
     #[test]
     fn loads_missing_as_defaults_and_round_trips_pause() {

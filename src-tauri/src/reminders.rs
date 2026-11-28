@@ -48,16 +48,28 @@ pub const ACTION_TYPE_ALL_DAY: &str = "reminder-all-day";
 pub const UNTIL_HOUR: &str = "in 1h";
 pub const UNTIL_TOMORROW: &str = "tomorrow";
 /// Toast buttons for a timed (or undated) idea.
-pub const TIMED_ACTIONS: &[(&str, &str)] = &[
-    (ACTION_SNOOZE_HOUR, "Snooze 1h"),
-    (ACTION_SNOOZE_TOMORROW, "Tomorrow"),
-    (ACTION_DONE, "Done\u{2026}"),
-];
+pub const TIMED_ACTIONS: &[&str] = &[ACTION_SNOOZE_HOUR, ACTION_SNOOZE_TOMORROW, ACTION_DONE];
 /// All-day ideas stay all-day, so the hour step is not offered (Task 16 rule).
-pub const ALL_DAY_ACTIONS: &[(&str, &str)] = &[
-    (ACTION_SNOOZE_TOMORROW, "Tomorrow"),
-    (ACTION_DONE, "Done\u{2026}"),
-];
+pub const ALL_DAY_ACTIONS: &[&str] = &[ACTION_SNOOZE_TOMORROW, ACTION_DONE];
+/// UI locales the toast buttons are translated into; anything else is English.
+pub const TOAST_LOCALES: &[&str] = &["en", "ru", "zh"];
+
+/// The toast button title of `action` in `locale` (the main window's UI
+/// language, stored in the Rust settings). Same texts as the in-app banner
+/// (`reminders.snoozeHour`, `reminders.snoozeTomorrow`, `reminders.markDone`).
+pub fn action_title(locale: Option<&str>, action: &str) -> &'static str {
+    let index = match action {
+        ACTION_SNOOZE_HOUR => 0,
+        ACTION_SNOOZE_TOMORROW => 1,
+        _ => 2,
+    };
+    let titles: [&'static str; 3] = match locale {
+        Some("ru") => ["Отложить на 1 ч", "На завтра", "Готово\u{2026}"],
+        Some("zh") => ["推迟 1 小时", "明天", "完成\u{2026}"],
+        _ => ["Snooze 1h", "Tomorrow", "Done\u{2026}"],
+    };
+    titles[index]
+}
 
 /// Scheduler period from the spec.
 pub const TICK_SECS: u64 = 30;
@@ -1273,27 +1285,56 @@ pub fn action_plan(action_id: &str, all_day: bool) -> Option<ActionPlan> {
     }
 }
 
-fn action_type(id: &str, actions: &[(&str, &str)]) -> ActionType {
+fn action_type(id: &str, actions: &[&str], locale: Option<&str>) -> ActionType {
     ActionType::builder(id)
         .actions(
             actions
                 .iter()
-                .map(|(action, title)| Action::builder(*action, *title).build())
+                .map(|action| Action::builder(*action, action_title(locale, action)).build())
                 .collect(),
         )
         .build()
+}
+
+/// (Re-)registers the toast button types with titles in `locale`. The
+/// plugin looks the titles up when a toast is shown, so a later call
+/// relabels every following toast.
+pub fn register_action_types(app: &AppHandle, locale: Option<&str>) {
+    if let Err(err) = app.notification().register_action_types(vec![
+        action_type(ACTION_TYPE_TIMED, TIMED_ACTIONS, locale),
+        action_type(ACTION_TYPE_ALL_DAY, ALL_DAY_ACTIONS, locale),
+    ]) {
+        log::warn!("cannot register notification action types: {err}");
+    }
+}
+
+/// The supported locale equal to `raw`, if any.
+pub fn toast_locale(raw: &str) -> Option<&'static str> {
+    TOAST_LOCALES.iter().copied().find(|known| *known == raw)
+}
+
+/// The main window's UI language changed: store it and relabel the toast
+/// buttons. Unknown values are refused.
+#[tauri::command]
+pub fn app_locale_set(app: AppHandle, locale: String) -> Result<(), String> {
+    let locale = toast_locale(&locale).ok_or_else(|| "unsupported locale".to_string())?;
+    if let Some(store) = app.try_state::<SettingsStore>() {
+        store
+            .set_locale(Some(locale.to_string()))
+            .map_err(|err| err.to_string())?;
+    }
+    register_action_types(&app, Some(locale));
+    Ok(())
 }
 
 /// Registers the toast buttons and the Rust action handler. The plugin
 /// reports a click on the toast (`tap`) or on a button while the toast is on
 /// screen; the payload carries the idea id and whether it is all-day.
 pub fn register_notification_actions(app: &AppHandle) {
-    if let Err(err) = app.notification().register_action_types(vec![
-        action_type(ACTION_TYPE_TIMED, TIMED_ACTIONS),
-        action_type(ACTION_TYPE_ALL_DAY, ALL_DAY_ACTIONS),
-    ]) {
-        log::warn!("cannot register notification action types: {err}");
-    }
+    let locale = app
+        .try_state::<SettingsStore>()
+        .and_then(|store| store.get().locale);
+    register_action_types(app, locale.as_deref());
     let handle = app.clone();
     if let Err(err) = app.notification().on_action(move |performed| {
         let Some(notification) = performed.notification() else {
@@ -3262,9 +3303,8 @@ mod tests {
 
     #[test]
     fn toast_actions_hide_the_hour_step_for_all_day_ideas() {
-        let ids = |actions: &[(&str, &str)]| -> Vec<String> {
-            actions.iter().map(|(id, _)| id.to_string()).collect()
-        };
+        let ids =
+            |actions: &[&str]| -> Vec<String> { actions.iter().map(|id| id.to_string()).collect() };
         assert_eq!(action_type_for(false), ACTION_TYPE_TIMED);
         assert_eq!(action_type_for(true), ACTION_TYPE_ALL_DAY);
         assert_eq!(
@@ -3275,9 +3315,33 @@ mod tests {
             ids(ALL_DAY_ACTIONS),
             vec![ACTION_SNOOZE_TOMORROW, ACTION_DONE]
         );
-        for (id, _) in TIMED_ACTIONS.iter().chain(ALL_DAY_ACTIONS) {
+        for id in TIMED_ACTIONS.iter().chain(ALL_DAY_ACTIONS) {
             assert!(action_plan(id, false).is_some(), "{id}");
         }
+    }
+
+    #[test]
+    fn toast_button_titles_follow_the_stored_locale() {
+        let titles = |locale: Option<&str>| -> Vec<&str> {
+            TIMED_ACTIONS
+                .iter()
+                .map(|id| action_title(locale, id))
+                .collect()
+        };
+        assert_eq!(titles(None), vec!["Snooze 1h", "Tomorrow", "Done\u{2026}"]);
+        assert_eq!(titles(Some("en")), titles(None));
+        assert_eq!(
+            titles(Some("ru")),
+            vec!["Отложить на 1 ч", "На завтра", "Готово\u{2026}"]
+        );
+        assert_eq!(
+            titles(Some("zh")),
+            vec!["推迟 1 小时", "明天", "完成\u{2026}"]
+        );
+        assert_eq!(titles(Some("de")), titles(None), "unknown is English");
+        assert_eq!(toast_locale("ru"), Some("ru"));
+        assert_eq!(toast_locale("RU"), None);
+        assert_eq!(toast_locale("../x"), None);
     }
 
     #[test]
