@@ -279,6 +279,7 @@ export class IdeasStore {
     }
     this.drawerId = ideaId;
     this.cursorId = ideaId;
+    this.actionError = null;
     // List rows omit the body; the detail read fills it before the drawer is
     // used for editing.
     void this.loadDetail(ideaId, ++this.detailToken);

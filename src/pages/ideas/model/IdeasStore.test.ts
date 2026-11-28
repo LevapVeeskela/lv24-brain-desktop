@@ -388,6 +388,24 @@ describe("IdeasStore", () => {
     ).toBeUndefined();
   });
 
+  it("clears a stale action error when a drawer opens", async () => {
+    // Arrange
+    const source = createFakeIdeasSource({
+      now: () => now,
+      ideas: [ideaFixture({ id: "first" }), ideaFixture({ id: "second" })],
+    });
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    ideas.actionError = "engine busy";
+
+    // Act
+    ideas.openDrawer("second");
+
+    // Assert
+    expect(ideas.actionError).toBeNull();
+    expect(ideas.drawerId).toBe("second");
+  });
+
   it("keeps an explicit reminder and an explicit clear", async () => {
     const source = createFakeIdeasSource({
       now: () => now,

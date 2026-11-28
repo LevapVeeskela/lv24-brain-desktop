@@ -766,6 +766,7 @@ export const en = {
   "ideas.reopen": "Reopen {title}",
   "ideas.dueAllDay": "All day",
   "ideas.daysOverdue": "{count}d overdue",
+  "ideas.overdueSince": "overdue · {time}",
   "ideas.reminderChip": "Remind {value}",
   "ideas.lead.minute": "{count} min",
   "ideas.lead.hour": "{count} h",

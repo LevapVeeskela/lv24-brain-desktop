@@ -3,7 +3,8 @@ import {
   isClosedIdeaStatus,
   isOpenIdeaStatus,
 } from "@/entities/ideas/model/types";
-import { dayDifference, endOfLocalWeek, ideaDueDay, isTimedIdea } from "./format";
+import { dueState, type IdeaDueState } from "@/entities/ideas";
+import { dayDifference, ideaDueDay, isTimedIdea } from "./format";
 
 export type IdeaGroupKey = "overdue" | "today" | "week" | "later" | "done";
 
@@ -91,9 +92,18 @@ export function sortIdeas(ideas: readonly Idea[]): Idea[] {
   });
 }
 
+const STATE_GROUP: Record<IdeaDueState, IdeaGroupKey> = {
+  overdue: "overdue",
+  today: "today",
+  week: "week",
+  later: "later",
+  none: "later",
+};
+
 /**
- * Focus groups, in the spec order. `done`/`dropped` always land in the done
- * group; `someday` stays in Later even when it carries a date.
+ * Focus groups, in the spec order, classified by the engine `dueState`: a
+ * timed due that passed earlier today is Overdue. `done`/`dropped` always land
+ * in the done group; `someday` and undated ideas stay in Later.
  */
 export function groupIdeas(ideas: readonly Idea[], now: Date): IdeaGroup[] {
   const buckets: Record<IdeaGroupKey, Idea[]> = {
@@ -103,30 +113,12 @@ export function groupIdeas(ideas: readonly Idea[], now: Date): IdeaGroup[] {
     later: [],
     done: [],
   };
-  const weekEnd = endOfLocalWeek(now);
-
   for (const idea of ideas) {
     if (isClosedIdeaStatus(idea.status)) {
       buckets.done.push(idea);
       continue;
     }
-    const dueDay = ideaDueDay(idea);
-    if (idea.status !== "someday" && dueDay) {
-      const diff = dayDifference(dueDay, now);
-      if (diff < 0) {
-        buckets.overdue.push(idea);
-        continue;
-      }
-      if (diff === 0) {
-        buckets.today.push(idea);
-        continue;
-      }
-      if (dayDifference(dueDay, weekEnd) <= 0) {
-        buckets.week.push(idea);
-        continue;
-      }
-    }
-    buckets.later.push(idea);
+    buckets[STATE_GROUP[dueState(idea, now)]].push(idea);
   }
 
   return (Object.keys(buckets) as IdeaGroupKey[])
@@ -139,14 +131,11 @@ export function openIdeaCount(ideas: readonly Idea[]): number {
   return ideas.filter((idea) => isOpenIdeaStatus(idea.status)).length;
 }
 
+/** Open ideas whose `dueState` is today; a passed timed due is overdue. */
 export function dueTodayCount(ideas: readonly Idea[], now: Date): number {
-  return ideas.filter((idea) => {
-    if (!isOpenIdeaStatus(idea.status)) {
-      return false;
-    }
-    const dueDay = ideaDueDay(idea);
-    return dueDay ? dayDifference(dueDay, now) === 0 : false;
-  }).length;
+  return ideas.filter(
+    (idea) => isOpenIdeaStatus(idea.status) && dueState(idea, now) === "today",
+  ).length;
 }
 
 /**
@@ -198,12 +187,11 @@ export function todayPreview(
   now: Date,
   limit = 3,
 ): Idea[] {
-  const candidates = ideas.filter((idea) => {
-    if (!isOpenIdeaStatus(idea.status)) {
-      return false;
-    }
-    const dueDay = ideaDueDay(idea);
-    return dueDay ? dayDifference(dueDay, now) <= 0 : false;
-  });
-  return sortIdeas(candidates).slice(0, limit);
+  const inState = (state: IdeaDueState): Idea[] =>
+    sortIdeas(
+      ideas.filter(
+        (idea) => isOpenIdeaStatus(idea.status) && dueState(idea, now) === state,
+      ),
+    );
+  return [...inState("overdue"), ...inState("today")].slice(0, limit);
 }

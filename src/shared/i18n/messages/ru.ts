@@ -768,6 +768,7 @@ export const ru: Messages = {
   "ideas.reopen": "Вернуть «{title}»",
   "ideas.dueAllDay": "Весь день",
   "ideas.daysOverdue": "просрочено {count} дн.",
+  "ideas.overdueSince": "просрочено · {time}",
   "ideas.reminderChip": "Напомнить {value}",
   "ideas.lead.minute": "{count} мин",
   "ideas.lead.hour": "{count} ч",

@@ -151,6 +151,13 @@ const extraIdeas: Idea[] = [
     source: { type: "desktop" }, createdAt: ideaStamp, updatedAt: ideaStamp,
   },
   {
+    // Timed earlier today (one hour ago): overdue wording, Overdue group.
+    id: "idea-fixture-timed-earlier-01jcs0000000000000000000", projectId: "lv24-brain",
+    title: locale === "zh" ? "回复评审意见" : locale === "ru" ? "Ответить на ревью" : "Reply to the review",
+    status: "open", priority: "normal", dueAt: new Date(ideasNow.getTime() - 3_600_000).toISOString(),
+    tags: [], body: "", source: { type: "manual" }, createdAt: ideaStamp, updatedAt: ideaStamp,
+  },
+  {
     id: "idea-fixture-done-note-01jcs0000000000000000000", projectId: "lv24-brain",
     title: locale === "zh" ? "发布 1.8 版本说明" : locale === "ru" ? "Опубликовать заметки к релизу 1.8" : "Publish the 1.8 release notes",
     status: "done", priority: "normal", tags: [], body: "",

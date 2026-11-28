@@ -108,6 +108,7 @@ export const AppRail = observer(function AppRail({ store }: { store: RootStore }
             key={link.to}
             to={link.to}
             end={link.end}
+            title={t(link.key)}
             className={({ isActive }) =>
               `rail-link ${isActive ? "active" : ""}`.trim()
             }
@@ -152,6 +153,7 @@ export const AppRail = observer(function AppRail({ store }: { store: RootStore }
       <div className="rail-footer">
         <NavLink
           to="/settings"
+          title={t("nav.settings")}
           className={({ isActive }) =>
             `rail-link ${isActive ? "active" : ""}`.trim()
           }

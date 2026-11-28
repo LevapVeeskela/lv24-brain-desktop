@@ -6,7 +6,8 @@ import type { EngineStore } from "@/entities/engine/model/EngineStore";
 import type { SettingsStore } from "@/entities/settings/model/SettingsStore";
 import type { SyncStore } from "@/entities/sync/model/SyncStore";
 import type { RunsStore } from "@/entities/run/model/RunsStore";
-import type { IdeasStore } from "@/pages/ideas/model/IdeasStore";
+import type { IdeasTodaySource } from "@/entities/ideas";
+import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
 import {
   isRunFailure,
   runHealthStatus,
@@ -37,7 +38,9 @@ export interface DashboardPageProps {
   sync: SyncStore;
   settings: SettingsStore;
   runs: RunsStore;
-  ideas: IdeasStore;
+  ideas: IdeasTodaySource;
+  /** Registry names for the Ideas today card; ids are shown without it. */
+  projects?: ProjectsStore;
 }
 
 export const DashboardPage = observer(function DashboardPage({
@@ -46,6 +49,7 @@ export const DashboardPage = observer(function DashboardPage({
   sync,
   runs,
   ideas,
+  projects,
 }: DashboardPageProps) {
   const { t, locale } = useI18n();
   const [retryFailed, setRetryFailed] = useState(false);
@@ -203,7 +207,10 @@ export const DashboardPage = observer(function DashboardPage({
         )
       ) : null}
 
-      <IdeasTodayCard ideas={ideas} />
+      <IdeasTodayCard
+        ideas={ideas}
+        projectName={(id) => projects?.items.find((project) => project.id === id)?.name}
+      />
 
       <div className="dashboard-grid">
       <Card className="dashboard-failure">

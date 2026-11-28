@@ -111,6 +111,41 @@ describe("idea focus grouping", () => {
     expect(dueTodayCount(ideas, now)).toBe(1);
   });
 
+  it("puts a timed idea due earlier today into Overdue, not Today", () => {
+    // Arrange
+    const evening = new Date(2026, 10, 27, 20, 0, 0, 0);
+    const earlier = ideaFixture({
+      id: "earlier",
+      title: "Earlier",
+      dueAt: new Date(2026, 10, 27, 18, 0).toISOString(),
+    });
+
+    // Act
+    const groups = groupIdeas([earlier], evening);
+
+    // Assert
+    expect(groups.map((group) => group.key)).toEqual(["overdue"]);
+  });
+
+  it("counts a passed timed due as overdue, not due today", () => {
+    // Arrange
+    const evening = new Date(2026, 10, 27, 20, 0, 0, 0);
+    const list = [
+      ideaFixture({ id: "passed", dueAt: new Date(2026, 10, 27, 18, 0).toISOString() }),
+      ideaFixture({ id: "pending", dueAt: new Date(2026, 10, 27, 22, 0).toISOString() }),
+      ideaFixture({ id: "allday", dueDate: "2026-11-27" }),
+    ];
+
+    // Act
+    const today = dueTodayCount(list, evening);
+    const preview = todayPreview(list, evening, 3);
+
+    // Assert
+    expect(today).toBe(2);
+    expect(preview[0].id).toBe("passed");
+    expect(preview).toHaveLength(3);
+  });
+
   it("previews at most three overdue and today ideas for the dashboard", () => {
     const many = [
       ...ideas,

@@ -116,6 +116,20 @@ describe("IdeaRow", () => {
     expect(html).not.toContain(">personal<");
   });
 
+  it("uses overdue wording for a timed due that passed earlier today", () => {
+    // Arrange
+    const idea = ideaFixture({
+      dueAt: new Date(2026, 10, 27, 9, 30).toISOString(),
+    });
+
+    // Act (now is 12:00 the same day)
+    const html = renderRow(idea);
+
+    // Assert
+    expect(html).toContain("idea-due is-overdue");
+    expect(html).toContain("overdue · 09:30");
+  });
+
   it("marks a high-priority idea with the row modifier", () => {
     const html = renderRow(ideaFixture({ priority: "high" }));
     expect(html).toContain("idea-row--high");

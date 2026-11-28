@@ -198,16 +198,21 @@ export const IdeasPage = observer(function IdeasPage({
   useEffect(() => {
     // The open drawer renders its own error above its backdrop.
     if (actionError && !ideas.drawerOpen) {
-      notify(actionError, "error");
+      notify(actionError, "error", undefined, ideas.dismissError);
     }
   }, [actionError, ideas, notify]);
 
   const quickAddError = ideas.quickAddError;
   useEffect(() => {
     if (quickAddError) {
-      notify(`${t("ideas.quickAddFailed")} ${quickAddError}`, "error");
+      notify(
+        `${t("ideas.quickAddFailed")} ${quickAddError}`,
+        "error",
+        undefined,
+        ideas.dismissError,
+      );
     }
-  }, [quickAddError, notify, locale]);
+  }, [quickAddError, ideas, notify, locale]);
 
   useEffect(() => {
     if (!justDoneId) {

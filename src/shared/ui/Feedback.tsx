@@ -5,10 +5,11 @@ import { Button } from "./Button";
 type Variant = "success" | "error";
 /** Optional inline action, such as Undo; running it also dismisses the message. */
 export interface FeedbackAction { label: string; run: () => void }
-interface Message { id: number; text: string; variant: Variant; action?: FeedbackAction }
+interface Message { id: number; text: string; variant: Variant; action?: FeedbackAction; onDismiss?: () => void }
 interface FeedbackChannel {
   /** Returns the message id, so a caller can dismiss a message that went stale. */
-  notify: (message: string, variant?: Variant, action?: FeedbackAction) => number;
+  /** `onDismiss` runs when the viewer presses Dismiss (not on a stale cleanup). */
+  notify: (message: string, variant?: Variant, action?: FeedbackAction, onDismiss?: () => void) => number;
   dismiss: (id: number) => void;
 }
 const FeedbackContext = createContext<FeedbackChannel | null>(null);
@@ -23,13 +24,13 @@ export function FeedbackProvider({ children }: PropsWithChildren) {
     messagesRef.current = next;
     setMessages(next);
   }, []);
-  const notify = useCallback((message: string, variant: Variant = "success", action?: FeedbackAction) => {
+  const notify = useCallback((message: string, variant: Variant = "success", action?: FeedbackAction, onDismiss?: () => void) => {
     const current = messagesRef.current;
     const existing = current.find((item) => item.text === message && item.variant === variant);
     if (existing) return existing.id;
     nextId.current += 1;
     const id = nextId.current;
-    commit([...current.slice(-3), { id, text: message, variant, action }]);
+    commit([...current.slice(-3), { id, text: message, variant, action, onDismiss }]);
     return id;
   }, [commit]);
   const dismiss = useCallback((id: number) => {
@@ -55,7 +56,15 @@ export function FeedbackProvider({ children }: PropsWithChildren) {
                 {message.action.label}
               </Button>
             ) : null}
-            <Button variant="ghost" onClick={() => dismiss(message.id)}>{t("actions.dismiss")}</Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                dismiss(message.id);
+                message.onDismiss?.();
+              }}
+            >
+              {t("actions.dismiss")}
+            </Button>
           </div>
         ))}
       </aside>

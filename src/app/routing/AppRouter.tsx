@@ -32,6 +32,7 @@ export function AppRouter({ store }: { store: RootStore }) {
                 settings={store.settings}
                 runs={store.runs}
                 ideas={store.ideas}
+                projects={store.projects}
               />
             }
           />

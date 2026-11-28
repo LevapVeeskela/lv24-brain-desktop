@@ -768,6 +768,7 @@ export const zh: Messages = {
   "ideas.reopen": "重新打开「{title}」",
   "ideas.dueAllDay": "全天",
   "ideas.daysOverdue": "逾期 {count} 天",
+  "ideas.overdueSince": "已逾期 · {time}",
   "ideas.reminderChip": "提醒 {value}",
   "ideas.lead.minute": "{count} 分钟",
   "ideas.lead.hour": "{count} 小时",

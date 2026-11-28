@@ -4,7 +4,7 @@ import {
   FAKE_IDEA_PROBLEMS,
   fakeIdeas,
 } from "./fakeIdeas";
-import { isIdeaDueToday } from "../model/format";
+import { dueState } from "@/entities/ideas";
 
 const now = new Date(2026, 10, 27, 12, 0, 0, 0);
 
@@ -21,9 +21,11 @@ describe("fake ideas source", () => {
     expect(projects).toEqual(
       new Set(["personal", "lv24-brain", "lv24-brain-desktop"]),
     );
-    const timed = ideas.find((idea) => idea.dueAt && isIdeaDueToday(idea, now));
+    const timed = ideas.find(
+      (idea) => idea.dueAt && dueState(idea, now) === "today",
+    );
     expect(timed?.remindBeforeMinutes).toBe(120);
-    expect(ideas.some((idea) => idea.dueDate && isIdeaDueToday(idea, now))).toBe(
+    expect(ideas.some((idea) => idea.dueDate && dueState(idea, now) === "today")).toBe(
       true,
     );
     expect(ideas.some((idea) => idea.status === "done" && idea.completedAt)).toBe(

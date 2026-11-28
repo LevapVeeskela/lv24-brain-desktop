@@ -55,7 +55,12 @@ export const IdeasTodayCard = observer(function IdeasTodayCard({
                   >
                     {idea.title}
                   </Link>
-                  <span className="idea-meta-line">{meta.join(" · ")}</span>
+                  <span className="idea-meta-line">
+                    {idea.priority === "high" ? (
+                      <span className="sr-only">{t("ideas.highPriority")}. </span>
+                    ) : null}
+                    {meta.join(" · ")}
+                  </span>
                 </span>
                 {due?.overdue ? (
                   <span className="idea-chip idea-due is-overdue">{due.text}</span>

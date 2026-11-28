@@ -13,8 +13,6 @@ export {
   formatLeadParts,
   ideaDueDay,
   ideaSourceText,
-  isIdeaDueToday,
-  isIdeaOverdue,
   isTimedIdea,
   localDateKey,
   localDateTimeToIso,

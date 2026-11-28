@@ -55,6 +55,29 @@ describe("IdeasTodayCard", () => {
     expect(html.match(/class="idea-chip[ "]/g)).toHaveLength(1);
   });
 
+  it("shows project names from the lookup and announces high priority", () => {
+    const names: Record<string, string> = {
+      personal: "Personal",
+      "lv24-brain-desktop": "LV24 Brain Desktop",
+    };
+    const base = source();
+    const html = renderPage(
+      <IdeasTodayCard
+        ideas={{
+          ...base,
+          todayPreview: base.todayPreview.map((idea, index) =>
+            index === 0 ? { ...idea, priority: "high" as const } : idea,
+          ),
+        }}
+        projectName={(id) => names[id]}
+      />,
+    );
+    expect(html).toContain("Personal · All day");
+    expect(html).toContain("LV24 Brain Desktop");
+    expect(html).not.toContain(">personal");
+    expect(html).toContain('<span class="sr-only">High priority. </span>');
+  });
+
   it("renders the empty state when nothing is due", () => {
     const html = renderPage(
       <IdeasTodayCard ideas={source({ todayPreview: [] })} />,

@@ -64,22 +64,6 @@ export function ideaDueDay(idea: Pick<Idea, "dueAt" | "dueDate">): Date | null {
   return null;
 }
 
-export function isIdeaOverdue(
-  idea: Pick<Idea, "dueAt" | "dueDate">,
-  now: Date,
-): boolean {
-  const dueDay = ideaDueDay(idea);
-  return dueDay ? dayDifference(dueDay, now) < 0 : false;
-}
-
-export function isIdeaDueToday(
-  idea: Pick<Idea, "dueAt" | "dueDate">,
-  now: Date,
-): boolean {
-  const dueDay = ideaDueDay(idea);
-  return dueDay ? dayDifference(dueDay, now) === 0 : false;
-}
-
 export function daysOverdue(
   idea: Pick<Idea, "dueAt" | "dueDate">,
   now: Date,

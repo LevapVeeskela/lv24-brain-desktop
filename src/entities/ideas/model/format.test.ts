@@ -10,12 +10,11 @@ import {
   formatLeadParts,
   ideaDueDay,
   ideaSourceText,
-  isIdeaDueToday,
-  isIdeaOverdue,
   localDateKey,
   localDateTimeToIso,
   parseLocalDateKey,
 } from "./format";
+import { dueState } from "./dueState";
 
 // Friday, 2026-11-27, noon local time.
 const now = new Date(2026, 10, 27, 12, 0, 0, 0);
@@ -39,19 +38,18 @@ describe("idea date helpers", () => {
     const allDay = ideaFixture({ dueDate: "2026-11-27" });
     expect(ideaDueDay(timed)?.getHours()).toBe(0);
     expect(ideaDueDay(allDay)?.getDate()).toBe(27);
-    expect(isIdeaDueToday(timed, now)).toBe(true);
-    expect(isIdeaDueToday(allDay, now)).toBe(true);
-    expect(isIdeaOverdue(timed, now)).toBe(false);
+    expect(dueState(timed, now)).toBe("today");
+    expect(dueState(allDay, now)).toBe("today");
     const overdue = ideaFixture({ dueDate: "2026-11-25" });
-    expect(isIdeaOverdue(overdue, now)).toBe(true);
+    expect(dueState(overdue, now)).toBe("overdue");
     expect(daysOverdue(overdue, now)).toBe(2);
   });
 
-  it("treats a timed item due earlier today as today, not overdue", () => {
+  it("treats a timed item due earlier today as overdue (engine dueState)", () => {
     const earlier = ideaFixture({
       dueAt: new Date(2026, 10, 27, 9, 0).toISOString(),
     });
-    expect(isIdeaOverdue(earlier, new Date(2026, 10, 27, 20, 0))).toBe(false);
+    expect(dueState(earlier, new Date(2026, 10, 27, 20, 0))).toBe("overdue");
   });
 
   it("builds the dense due chip for every bucket", () => {
