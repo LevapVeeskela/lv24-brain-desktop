@@ -10,6 +10,7 @@ export {
 export {
   captureApi,
   createCaptureApi,
+  createIdeaPoster,
   postCapturedIdea,
   type CaptureApi,
   type IdeaPoster,

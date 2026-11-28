@@ -1,7 +1,8 @@
 import { ideaCreateBody } from "@/entities/ideas/api/ideasApi";
 import type { IdeaCreateInput } from "@/entities/ideas";
+import type { Client } from "openapi-fetch";
 import { apiClient, toApiError } from "@/shared/api/client";
-import type { components } from "@/shared/api/generated/schema";
+import type { components, paths } from "@/shared/api/generated/schema";
 import { tauriInvoke } from "@/shared/api/tauri";
 
 type IdeaCreateBody = components["schemas"]["IdeaCreate"];
@@ -10,6 +11,17 @@ type IdeaCreateBody = components["schemas"]["IdeaCreate"];
 export type IdeaPoster = (
   body: IdeaCreateBody,
 ) => Promise<{ error?: unknown; response: Response }>;
+
+/**
+ * The real `POST /v1/ideas`. The success body is read as text and never
+ * parsed (`parseAs: "text"`): openapi-fetch would otherwise call
+ * `response.json()` and reject on an empty or malformed 2xx body, which the UI
+ * would show as "Not saved" and a retry would duplicate. Error bodies are
+ * still JSON-parsed by openapi-fetch, so `toApiError` keeps the message.
+ */
+export function createIdeaPoster(client: Client<paths>): IdeaPoster {
+  return (body) => client.POST("/v1/ideas", { body, parseAs: "text" });
+}
 
 /**
  * Creates the idea and treats any 2xx as saved without parsing the body: the
@@ -57,6 +69,6 @@ export function createCaptureApi({ create, invoke }: CaptureApiDeps): CaptureApi
 
 export const captureApi: CaptureApi = createCaptureApi({
   create: (input) =>
-    postCapturedIdea(input, (body) => apiClient.POST("/v1/ideas", { body })),
+    postCapturedIdea(input, createIdeaPoster(apiClient)),
   invoke: (command) => tauriInvoke<void>(command),
 });
