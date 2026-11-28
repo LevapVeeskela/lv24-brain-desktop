@@ -44,6 +44,13 @@
   background: var(--accent-subtle);
 }
 
+.notes-switch-pending {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--info);
+  overflow-wrap: anywhere;
+}
+
 .notes-search {
   flex: 1 1 10rem;
   min-width: 0;

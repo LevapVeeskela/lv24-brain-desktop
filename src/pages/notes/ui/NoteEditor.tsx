@@ -22,7 +22,9 @@ const ConflictPanel = observer(function ConflictPanel({ store }: { store: NotesS
   if (!conflict) return null;
   return (
     <section className="notes-conflict" data-testid="notes-conflict" aria-label={t("notes.status.conflict")}>
-      <p className="notes-conflict-title" role="alert">{t("notes.conflict.title")}</p>
+      <p className="notes-conflict-title" role="alert">
+        {t(conflict.op.kind === "pin" ? "notes.conflict.titlePin" : "notes.conflict.title")}
+      </p>
       <div className="notes-conflict-columns">
         <div className="notes-conflict-side">
           <h2 className="notes-conflict-heading">{t("notes.conflict.mine")}</h2>

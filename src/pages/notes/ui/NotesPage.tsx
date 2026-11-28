@@ -88,6 +88,11 @@ export const NotesPage = observer(function NotesPage({
         <p className="notes-context" data-testid="notes-context" title={context}>
           {context}
         </p>
+        {store.pendingContext ? (
+          <p className="notes-switch-pending" role="status" data-testid="notes-switch-pending">
+            {t("notes.switchPending", { context: contextLabel(store.pendingContext, null, t) })}
+          </p>
+        ) : null}
         <div className="notes-filters" role="group" aria-label={t("notes.filters")}>
           {filters.map((filter) => (
             <Button

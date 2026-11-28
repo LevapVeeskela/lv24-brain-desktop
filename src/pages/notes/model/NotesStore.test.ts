@@ -406,3 +406,73 @@ describe("NotesStore fix round 1", () => {
     expect(store.trashBlocked).toBe(false);
   });
 });
+
+describe("NotesStore fix round 2", () => {
+  it("save fails, retry succeeds: the deferred context is applied", async () => {
+    const source = spySource(createFakeMemosSource({ now }));
+    const store = new NotesStore({ source });
+    await store.applyContext("idea:idea-A");
+    store.editBody("about A");
+    source.create.mockRejectedValueOnce(new Error("offline"));
+    await store.applyContext("idea:idea-B");
+    expect(store.context).toEqual({ kind: "idea", id: "idea-A" });
+    expect(store.pendingContext).toEqual({ kind: "idea", id: "idea-B" });
+    expect(store.trashBlocked).toBe(false);
+
+    await store.saveNow();
+    await vi.waitFor(() => expect(store.context).toEqual({ kind: "idea", id: "idea-B" }));
+    expect(source.create.mock.calls[1][0]).toMatchObject({ ideaId: "idea-A", body: "about A" });
+    expect(store.pendingContext).toBeNull();
+  });
+
+  it("dialog cancelled, text cleared: the deferred context is applied", async () => {
+    const source = spySource(createFakeMemosSource({ now, projects: [] }));
+    const store = new NotesStore({ source });
+    store.editBody("global thought");
+    await store.saveNow();
+    await store.applyContext("idea:idea-B");
+    store.cancelCreatePersonal();
+    expect(store.pendingContext).toEqual({ kind: "idea", id: "idea-B" });
+    store.editBody("");
+    await store.saveNow();
+    await vi.waitFor(() => expect(store.context).toEqual({ kind: "idea", id: "idea-B" }));
+    expect(source.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("a successful save clears trashBlocked; confirming the personal project too", async () => {
+    const { source, store } = await selected();
+    store.editBody("mine");
+    source.update.mockRejectedValueOnce(new Error("offline"));
+    await store.trashSelected();
+    expect(store.trashBlocked).toBe(true);
+    await store.saveNow();
+    expect(store.trashBlocked).toBe(false);
+
+    const personal = new NotesStore({ source: spySource(createFakeMemosSource({ now, projects: [] })) });
+    personal.editBody("x");
+    await personal.saveNow();
+    personal.trashBlocked = true;
+    await personal.confirmCreatePersonal();
+    expect(personal.trashBlocked).toBe(false);
+  });
+
+  it("a pin never reports saved while text is still pending", async () => {
+    const { source, store } = await selected();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const update = source.update.getMockImplementation()!;
+    source.update.mockImplementationOnce(async (id, patch) => {
+      await gate;
+      return update(id, patch);
+    });
+    const pin = store.togglePin();
+    store.editBody("typed during the pin");
+    release();
+    await pin;
+    expect(store.dirty).toBe(true);
+    expect(store.saveState).not.toBe("saved");
+    expect(store.draft.body).toBe("typed during the pin");
+  });
+});

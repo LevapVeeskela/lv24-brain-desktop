@@ -91,8 +91,7 @@ type PrivateKeys =
   | "draftKey"
   | "version"
   | "createPersonal"
-  | "draftAnchor"
-  | "deferredRaw";
+  | "draftAnchor";
 
 /**
  * State of the notes widget. Edits stay in an in-memory draft; a debounced
@@ -149,7 +148,7 @@ export class NotesStore {
   private createPersonal = false;
   /** The context the current draft was started in; a create uses it. */
   private draftAnchor: DraftAnchor = {};
-  /** A context that arrived while the draft could not be saved. */
+  /** A context that arrived while the draft could not be saved (observable for the status line). */
   private deferredRaw: string | null = null;
 
   constructor(deps: NotesStoreDeps) {
@@ -170,13 +169,17 @@ export class NotesStore {
         version: false,
         createPersonal: false,
         draftAnchor: false,
-        deferredRaw: false,
       },
       { autoBind: true },
     );
   }
 
   // ---- derived -----------------------------------------------------------
+
+  /** The context the store will switch to once the current text is saved. */
+  get pendingContext(): NotesContext | null {
+    return this.deferredRaw ? (parseNotesContext(this.deferredRaw)?.context ?? null) : null;
+  }
 
   get missingRevision(): boolean {
     return this.selected !== null && !this.selected.updatedAt;
@@ -449,6 +452,7 @@ export class NotesStore {
     this.personalConfirm = false;
     this.createPersonal = true;
     this.errorKind = null;
+    this.trashBlocked = false;
     await this.flush();
     await this.resumeDeferredContext();
   }
@@ -477,7 +481,9 @@ export class NotesStore {
           this.upsertItem(next);
           if (this.selectedId !== next.id) return;
           this.selected = next;
-          if (!this.dirty) this.draft = { title: next.title, body: next.body };
+          // Pending text keeps its "unsaved" status; its own save follows.
+          if (this.dirty) return;
+          this.draft = { title: next.title, body: next.body };
           this.saveState = "saved";
         });
       } catch (cause) {
@@ -593,6 +599,7 @@ export class NotesStore {
     };
     if (!job.memoId && !this.createdIds.has(job.draftKey) && !job.title.trim() && !job.body.trim()) {
       this.dirty = false;
+      this.onClean();
       return;
     }
     this.chain = this.chain.then(() => this.runSave(job));
@@ -601,7 +608,9 @@ export class NotesStore {
   private async runSave(job: SaveJob): Promise<void> {
     if (this.saved.draftKey === job.draftKey && this.saved.version >= job.version) {
       runInAction(() => {
-        if (job.draftKey === this.draftKey && job.version === this.version) this.dirty = false;
+        if (job.draftKey !== this.draftKey || job.version !== this.version) return;
+        this.dirty = false;
+        this.onClean();
       });
       return;
     }
@@ -677,6 +686,16 @@ export class NotesStore {
     if (job.version === this.version) this.dirty = false;
     this.saveState = memo.updatedAt ? "saved" : "error";
     if (!memo.updatedAt) this.errorKind = "missingRevision";
+    if (!this.dirty) this.onClean();
+  }
+
+  /**
+   * The editor holds nothing unsaved any more: a refused trash no longer
+   * applies, and a context that waited for this text is applied now.
+   */
+  private onClean(): void {
+    this.trashBlocked = false;
+    if (this.deferredRaw) void this.resumeDeferredContext();
   }
 
   private async handleSaveError(

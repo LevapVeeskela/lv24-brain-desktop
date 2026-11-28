@@ -104,6 +104,28 @@ describe("NotesPage", () => {
     expect(html).toContain('data-testid="notes-filter-select"');
   });
 
+  it("says that the pin is re-applied on a pin conflict", () => {
+    const store = storeWith((s) => {
+      s.saveState = "conflict";
+      s.conflict = { theirs: memoFixture({ body: "their text" }), currentRevision: "r2", op: { kind: "pin", pinned: true } };
+    });
+    const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, "en");
+    expect(html).toContain("re-applies your pin change");
+    expect(html).not.toContain("Your text is kept");
+  });
+
+  it("shows the pending context switch", async () => {
+    const store = storeWith((s) => {
+      s.dirty = true;
+      s.saveState = "conflict";
+      s.conflict = { theirs: memoFixture(), currentRevision: "r2", op: { kind: "text" } };
+    });
+    await store.applyContext("project:lv24-brain");
+    const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, "en");
+    expect(html).toContain('data-testid="notes-switch-pending"');
+    expect(html).toContain("Switching to Project: lv24-brain after this note is saved");
+  });
+
   it("has no inline styles", () => {
     expect(renderPage(<NotesPage store={storeWith()} windowApi={windowApi} />)).not.toContain("style=");
   });
