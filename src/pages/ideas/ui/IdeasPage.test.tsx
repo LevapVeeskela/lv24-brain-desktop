@@ -262,4 +262,22 @@ describe("IdeasPage", () => {
     expect(zh).toContain('<h2 class="sr-only">想法</h2>');
     expect(zh).toContain("今天");
   });
+
+  it("registers Review as the fourth tab and renders its panel", () => {
+    const { ideas, projects } = stores();
+    ideas.setView("review");
+    const html = renderPage(<IdeasPage ideas={ideas} projects={projects} />);
+    const tabs = html.match(/role="tab"[^>]*>[^<]*</g) ?? [];
+    expect(tabs.map((tab) => tab.slice(tab.lastIndexOf(">") + 1, -1))).toEqual([
+      "Focus",
+      "All",
+      "Calendar",
+      "Review",
+    ]);
+    expect(html).toMatch(/aria-selected="true"[^>]*>Review</);
+    expect(html).toContain('data-testid="ideas-review-root"');
+    expect(html).not.toContain('data-testid="ideas-group-list"');
+    // The review shows its own problem notice; the list one would repeat it.
+    expect(html).not.toContain('data-testid="ideas-problems"');
+  });
 });

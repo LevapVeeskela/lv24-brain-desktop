@@ -14,6 +14,10 @@
  * Reminder actions (1.9 task 22): `reminders=fallback` shows the in-app
  * fallback banners (a timed and an all-day idea); `reminders=hidden` does the
  * same with hideTitles on. Done opens #/ideas?focus=<id>&confirm=done.
+ * Weekly review (1.9 task 24): `review=normal` adds stale, undated and
+ * long-parked someday ideas for the Review tab of #/ideas; `review=empty`
+ * answers an empty review; `review=partial` fails every write to one stale
+ * idea so a bulk apply reports "Updated n of m".
  */
 import ReactDOM from "react-dom/client";
 import { emit } from "@tauri-apps/api/event";
@@ -198,6 +202,31 @@ crowdedTitles.forEach((title, index) => {
     source: { type: "manual" }, createdAt: ideaStamp, updatedAt: ideaStamp,
   });
 });
+// Weekly review (1.9 task 24): rows for the stale, undated and old-someday
+// sections. Only added with `review=…` so other screenshots keep their lists.
+const reviewScenario = query.get("review");
+const REVIEW_FAIL_ID = "idea-fixture-review-stale-b-01jcs000000000000000000";
+const daysAgo = (days: number) => new Date(ideasNow.getTime() - days * 86_400_000).toISOString();
+function pick(en: string, ru: string, zh: string): string {
+  return locale === "zh" ? zh : locale === "ru" ? ru : en;
+}
+if (reviewScenario !== null && reviewScenario !== "empty") {
+  const row = (slug: string, title: string, fields: Partial<Idea>, updatedDaysAgo: number): Idea => ({
+    id: `idea-fixture-review-${slug}-01jcs000000000000000000`, projectId: "lv24-brain", title,
+    status: "open", priority: "normal", tags: [], body: "", source: { type: "manual" },
+    createdAt: daysAgo(updatedDaysAgo + 5), updatedAt: daysAgo(updatedDaysAgo), ...fields,
+  });
+  extraIdeas.push(
+    row("stale-a", pick("Try the new parser", "Попробовать новый парсер", "试用新的解析器"), { dueDate: dayKey(6) }, 21),
+    row("stale-b", pick("Renew the TLS certificate", "Продлить TLS-сертификат", "续订 TLS 证书"),
+      { status: "doing", dueAt: new Date(ideasNow.getTime() + 4 * 86_400_000).toISOString(), projectId: "lv24" }, 16),
+    row("undated-a", pick("Write the onboarding checklist", "Написать чек-лист онбординга", "编写入职检查清单"), {}, 2),
+    row("undated-b", pick("Ask about the shared calendar", "Спросить про общий календарь", "询问共享日历的事"), { projectId: "personal" }, 1),
+    row("someday-a", pick("Learn async Rust", "Изучить async в Rust", "学习 Rust 异步"), { status: "someday", projectId: "personal" }, 45),
+    row("someday-b", pick("Port the widget to the phone", "Перенести виджет на телефон", "把小组件移植到手机"),
+      { status: "someday", dueDate: dayKey(20) }, 62),
+  );
+}
 const fixtureIdeas = state === "empty" ? [] : [...fakeIdeas(ideasNow), ...extraIdeas];
 const ideasSource = createFakeIdeasSource({
   now: () => new Date(),
@@ -268,8 +297,45 @@ async function snoozeFixture(id: string, until: string) {
   return response({ idea: ideaWire(await ideasSource.update(id, patch)) });
 }
 
+/**
+ * Mock of GET /v1/ideas/review (§18): first matching section wins, in the
+ * order overdue, stale (`stale_days`), undated, old_someday (fixed 30 days).
+ */
+async function reviewFixture(search: URLSearchParams) {
+  const staleDays = Number(search.get("stale_days") ?? 14);
+  const empty = { stale_days: staleDays, overdue: [], stale: [], undated: [], old_someday: [], problems: [] };
+  if (reviewScenario === "empty") return response(empty);
+  const page = await ideasSource.list({ projectId: search.get("project") ?? undefined });
+  const now = Date.now();
+  const today = dayKey(0);
+  const age = (idea: Idea) => (now - Date.parse(idea.updatedAt || idea.createdAt)) / 86_400_000;
+  const sections: Record<"overdue" | "stale" | "undated" | "old_someday", Idea[]> = {
+    overdue: [], stale: [], undated: [], old_someday: [],
+  };
+  for (const idea of page.ideas) {
+    const live = idea.status === "open" || idea.status === "doing";
+    const overdue = live && (idea.dueAt ? Date.parse(idea.dueAt) < now : idea.dueDate ? idea.dueDate < today : false);
+    if (overdue) sections.overdue.push(idea);
+    else if (live && age(idea) >= staleDays) sections.stale.push(idea);
+    else if (live && !idea.dueAt && !idea.dueDate) sections.undated.push(idea);
+    else if (idea.status === "someday" && age(idea) >= 30) sections.old_someday.push(idea);
+  }
+  return response({
+    stale_days: staleDays,
+    overdue: sections.overdue.map(ideaWire),
+    stale: sections.stale.map(ideaWire),
+    undated: sections.undated.map(ideaWire),
+    old_someday: sections.old_someday.map(ideaWire),
+    problems: page.problems,
+  });
+}
+
 async function ideasApi(method: string, path: string, search: URLSearchParams, rawBody: unknown) {
   const body = (typeof rawBody === "string" && rawBody ? JSON.parse(rawBody) : {}) as Record<string, unknown>;
+  if (path === "/v1/ideas/review" && method === "GET") return reviewFixture(search);
+  if (reviewScenario === "partial" && path.includes(REVIEW_FAIL_ID) && method !== "GET") {
+    return response({ error: { code: "unavailable", message: pick("the file is locked by another writer", "файл занят другим процессом", "文件被另一个写入者锁定") } }, 503);
+  }
   if (path === "/v1/ideas" && method === "GET") {
     const page = await ideasSource.list(ideaFilter(search));
     return response({ ideas: page.ideas.map(ideaWire), problems: page.problems, total: page.ideas.length });

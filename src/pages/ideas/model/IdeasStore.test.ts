@@ -700,6 +700,7 @@ describe("IdeasStore", () => {
 
     await expect(ideas.snooze("broken", "someday maybe")).resolves.toEqual({
       status: "error",
+      message: "bad until",
     });
     expect(ideas.actionError).toBe("bad until");
   });
@@ -709,5 +710,64 @@ describe("IdeasStore", () => {
       now: () => now,
     });
     expect(ideas.canSnooze).toBe(false);
+  });
+
+  it("silent snooze returns the failure without the page-wide action error", async () => {
+    const idea = ideaFixture({ id: "quiet", dueDate: "2026-11-27" });
+    const source: IdeasSource = createFakeIdeasSource({
+      now: () => now,
+      ideas: [idea],
+    });
+    source.snooze = async () => {
+      throw new LocalApiError(400, "validation", "bad until");
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+
+    await expect(
+      ideas.snooze("quiet", "tomorrow", { silent: true }),
+    ).resolves.toEqual({ status: "error", message: "bad until" });
+    expect(ideas.actionError).toBeNull();
+  });
+
+  it("snoozes a row missing from the list with the given revision", async () => {
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: [] });
+    const calls: Array<string | undefined> = [];
+    source.snooze = async (id, _until, expected) => {
+      calls.push(expected);
+      return ideaFixture({ id });
+    };
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+
+    const outcome = await ideas.snooze("elsewhere", "tomorrow", {
+      revision: "2026-11-01T00:00:00Z",
+    });
+    expect(outcome.status).toBe("ok");
+    expect(calls).toEqual(["2026-11-01T00:00:00Z"]);
+  });
+
+  it("write reports the outcome and stays silent when asked", async () => {
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now });
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    const target = ideas.items.find((row) => row.status === "open");
+    expect(target).toBeDefined();
+
+    const ok = await ideas.write(target!.id, { status: "someday" });
+    expect(ok.status).toBe("ok");
+    expect(ideas.items.find((row) => row.id === target!.id)?.status).toBe(
+      "someday",
+    );
+
+    source.update = async () => {
+      throw new LocalApiError(400, "validation", "nope");
+    };
+    await expect(
+      ideas.write(target!.id, { status: "dropped" }, { silent: true }),
+    ).resolves.toEqual({ status: "error", message: "nope" });
+    expect(ideas.actionError).toBeNull();
+    await expect(ideas.save(target!.id, { status: "dropped" })).resolves.toBe(false);
+    expect(ideas.actionError).toBe("nope");
   });
 });

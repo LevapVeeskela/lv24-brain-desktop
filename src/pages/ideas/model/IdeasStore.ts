@@ -22,9 +22,21 @@ import {
   type IdeaGroup,
 } from "./focus";
 import { parseLocalDateKey } from "./format";
-import type { IdeaSnoozeResult } from "./snooze";
+import type { IdeaActionOptions, IdeaSnoozeResult } from "./snooze";
 
-export type IdeasView = "focus" | "all" | "calendar";
+export type IdeasView = "focus" | "all" | "calendar" | "review";
+/** Tab order on the Ideas page; arrows, Home and End move along it. */
+export const IDEAS_VIEWS: readonly IdeasView[] = [
+  "focus",
+  "all",
+  "calendar",
+  "review",
+];
+
+/** What a status/field write ended with; `message` is the engine error. */
+export type IdeaWriteOutcome =
+  | { status: "ok"; idea: Idea }
+  | { status: "error"; message: string };
 export type IdeaScope = "all" | "project";
 export type IdeaAction =
   | "complete"
@@ -469,10 +481,24 @@ export class IdeasStore {
    * repeats are harmless.
    */
   save(ideaId: string, patch: IdeaUpdateInput): Promise<boolean> {
+    return this.write(ideaId, patch).then((outcome) => outcome.status === "ok");
+  }
+
+  /**
+   * `save` with the outcome: the review uses it for status moves (someday,
+   * dropped) and, with `silent`, reports failures in its own batch toast.
+   */
+  write(
+    ideaId: string,
+    patch: IdeaUpdateInput,
+    options: IdeaActionOptions = {},
+  ): Promise<IdeaWriteOutcome> {
     if (Object.keys(patch).length === 0) {
-      return Promise.resolve(false);
+      return Promise.resolve({ status: "error", message: "empty patch" });
     }
-    const task = this.saveChain.then(() => this.performSave(ideaId, patch));
+    const task = this.saveChain.then(() =>
+      this.performSave(ideaId, patch, options.silent === true),
+    );
     this.saveChain = task.then(
       () => undefined,
       () => undefined,
@@ -483,12 +509,15 @@ export class IdeasStore {
   private async performSave(
     ideaId: string,
     patch: IdeaUpdateInput,
-  ): Promise<boolean> {
+    silent: boolean,
+  ): Promise<IdeaWriteOutcome> {
     this.refreshNow();
     runInAction(() => {
       this.action = "save";
       this.actionId = ideaId;
-      this.actionError = null;
+      if (!silent) {
+        this.actionError = null;
+      }
     });
     try {
       const saved = await this.source.update(
@@ -499,12 +528,15 @@ export class IdeasStore {
         this.replace(saved);
       });
       await this.refresh();
-      return true;
+      return { status: "ok", idea: saved };
     } catch (cause) {
-      runInAction(() => {
-        this.actionError = errorMessage(cause);
-      });
-      return false;
+      const message = errorMessage(cause);
+      if (!silent) {
+        runInAction(() => {
+          this.actionError = message;
+        });
+      }
+      return { status: "error", message };
     } finally {
       runInAction(() => {
         this.action = null;
@@ -518,8 +550,14 @@ export class IdeasStore {
    * the save chain so a blur save in flight cannot make it self-conflict. A 409
    * refetches and reports "conflict" without an error banner.
    */
-  snooze(ideaId: string, until: string): Promise<IdeaSnoozeResult> {
-    const task = this.saveChain.then(() => this.performSnooze(ideaId, until));
+  snooze(
+    ideaId: string,
+    until: string,
+    options: IdeaActionOptions = {},
+  ): Promise<IdeaSnoozeResult> {
+    const task = this.saveChain.then(() =>
+      this.performSnooze(ideaId, until, options),
+    );
     this.saveChain = task.then(
       () => undefined,
       () => undefined,
@@ -530,20 +568,27 @@ export class IdeasStore {
   private async performSnooze(
     ideaId: string,
     until: string,
+    options: IdeaActionOptions,
   ): Promise<IdeaSnoozeResult> {
     const snooze = this.source.snooze?.bind(this.source);
     const current = this.items.find((idea) => idea.id === ideaId);
-    if (!snooze || !current || !until.trim()) {
+    // The review can hold a row the capped list did not load; it passes the
+    // revision it read so the CAS guard still applies.
+    const revision = current?.updatedAt ?? options.revision;
+    const silent = options.silent === true;
+    if (!snooze || !revision || !until.trim()) {
       return { status: "error" };
     }
     this.refreshNow();
     runInAction(() => {
       this.action = "snooze";
       this.actionId = ideaId;
-      this.actionError = null;
+      if (!silent) {
+        this.actionError = null;
+      }
     });
     try {
-      const saved = await snooze(ideaId, until.trim(), current.updatedAt);
+      const saved = await snooze(ideaId, until.trim(), revision);
       runInAction(() => {
         this.replace(saved);
       });
@@ -554,10 +599,13 @@ export class IdeasStore {
         await this.refresh();
         return { status: "conflict" };
       }
-      runInAction(() => {
-        this.actionError = errorMessage(cause);
-      });
-      return { status: "error" };
+      const message = errorMessage(cause);
+      if (!silent) {
+        runInAction(() => {
+          this.actionError = message;
+        });
+      }
+      return { status: "error", message };
     } finally {
       runInAction(() => {
         this.action = null;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isInsideBlockingModal } from "@/shared/lib/shortcuts";
-import { isTypingTarget, resolveIdeasShortcut } from "./keyboard";
+import { isTypingTarget, resolveIdeasShortcut, rovingTabIndex } from "./keyboard";
+import { IDEAS_VIEWS } from "./IdeasStore";
 
 describe("ideas keyboard shortcuts", () => {
   it("maps the page keys", () => {
@@ -63,5 +64,19 @@ describe("ideas keyboard shortcuts", () => {
     ).toBe(false);
     expect(isInsideBlockingModal({ tagName: "DIV" })).toBe(false);
     expect(isInsideBlockingModal(null)).toBe(false);
+  });
+});
+
+describe("ideas tab keyboard navigation", () => {
+  it("includes Review as the last tab and wraps with the arrows", () => {
+    expect(IDEAS_VIEWS).toEqual(["focus", "all", "calendar", "review"]);
+    const count = IDEAS_VIEWS.length;
+    expect(IDEAS_VIEWS[rovingTabIndex("ArrowRight", 2, count)!]).toBe("review");
+    expect(IDEAS_VIEWS[rovingTabIndex("ArrowRight", 3, count)!]).toBe("focus");
+    expect(IDEAS_VIEWS[rovingTabIndex("ArrowLeft", 0, count)!]).toBe("review");
+    expect(IDEAS_VIEWS[rovingTabIndex("End", 0, count)!]).toBe("review");
+    expect(IDEAS_VIEWS[rovingTabIndex("Home", 3, count)!]).toBe("focus");
+    expect(rovingTabIndex("Enter", 1, count)).toBeNull();
+    expect(rovingTabIndex("ArrowRight", 0, 0)).toBeNull();
   });
 });

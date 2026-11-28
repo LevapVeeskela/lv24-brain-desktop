@@ -19,22 +19,30 @@ import { Notice } from "@/shared/ui/Notice";
 import { useFeedback } from "@/shared/ui/Feedback";
 import { Select } from "@/shared/ui/Select";
 import { formatCalendarDate } from "../model/calendar";
-import type { IdeaScope, IdeasStore, IdeasView } from "../model/IdeasStore";
+import {
+  IDEAS_VIEWS,
+  type IdeaScope,
+  type IdeasStore,
+} from "../model/IdeasStore";
+import type { IdeaReviewFetcher } from "../model/review";
 import {
   doneConfirmTarget,
   focusDrawerTarget,
   isNewIdeaRequest,
   shouldClearFocusParam,
 } from "../model/focus";
-import { isTypingTarget, resolveIdeasShortcut } from "../model/keyboard";
+import {
+  isTypingTarget,
+  resolveIdeasShortcut,
+  rovingTabIndex,
+} from "../model/keyboard";
 import { IdeaDrawer, type IdeaProjectOption } from "./IdeaDrawer";
 import { IdeaRow } from "./IdeaRow";
 import { IdeasCalendar } from "./IdeasCalendar";
+import { IdeasReviewPanel } from "./IdeasReview";
 
 /** How long the one-shot completion fade class stays on a row. */
 const JUST_DONE_MS = 600;
-
-const IDEAS_VIEWS: readonly IdeasView[] = ["focus", "all", "calendar"];
 
 const groupKeys: Record<string, MessageKey> = {
   overdue: "ideas.group.overdue",
@@ -68,9 +76,12 @@ export const IdeasPage = observer(function IdeasPage({
   ideas,
   projects,
   exportSource,
+  reviewSource,
 }: {
   ideas: IdeasStore;
   projects: ProjectsStore;
+  /** K6: `GET /v1/ideas/review`; the panel defaults to the local API. */
+  reviewSource?: IdeaReviewFetcher;
   /**
    * WS9 integration point: the calendar tab's export button consumes this.
    * WS7 injects the real `GET /v1/ideas/ical` source from `RootStore`; the
@@ -290,10 +301,11 @@ export const IdeasPage = observer(function IdeasPage({
       if (!command) {
         return;
       }
-      // The calendar owns arrows/Enter; row actions would target an invisible
-      // cursor, so only capture, search and Escape reach the page there.
+      // The calendar owns arrows/Enter and the review has its own rows; list
+      // actions would target an invisible cursor, so only capture, search and
+      // Escape reach the page there.
       if (
-        ideas.view === "calendar" &&
+        (ideas.view === "calendar" || ideas.view === "review") &&
         (command === "next" ||
           command === "previous" ||
           command === "toggle" ||
@@ -398,32 +410,20 @@ export const IdeasPage = observer(function IdeasPage({
                 ideas.setView(view);
               }}
               onKeyDown={(event) => {
-                if (
-                  event.key !== "ArrowRight" &&
-                  event.key !== "ArrowLeft" &&
-                  event.key !== "Home" &&
-                  event.key !== "End"
-                ) {
-                  return;
-                }
-                event.preventDefault();
                 const tabs = Array.from(
                   event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
                     '[role="tab"]',
                   ) ?? [],
                 );
-                if (tabs.length === 0) {
+                const nextIndex = rovingTabIndex(
+                  event.key,
+                  tabs.indexOf(event.currentTarget),
+                  tabs.length,
+                );
+                if (nextIndex === null) {
                   return;
                 }
-                const index = tabs.indexOf(event.currentTarget);
-                const nextIndex =
-                  event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? tabs.length - 1
-                      : (index +
-                          (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
-                        tabs.length;
+                event.preventDefault();
                 const nextView = IDEAS_VIEWS[nextIndex] ?? "focus";
                 if (nextView !== "calendar") {
                   setQuickDate(null);
@@ -553,6 +553,14 @@ export const IdeasPage = observer(function IdeasPage({
         ) : null}
         {!ideas.loaded ? (
           ideas.error ? null : <Loading label={t("ideas.loading")} />
+        ) : ideas.view === "review" ? (
+          <IdeasReviewPanel
+            ideas={ideas}
+            fetchReview={reviewSource}
+            projectId={ideas.scope === "project" ? ideas.projectId : null}
+            now={now}
+            projectNames={projectNames}
+          />
         ) : ideas.view === "calendar" ? (
           <IdeasCalendar
             ideas={ideas.scoped}
@@ -678,7 +686,8 @@ export const IdeasPage = observer(function IdeasPage({
         </Notice>
       ) : null}
 
-      {ideas.problems.length > 0 ? (
+      {/* The review renders its own problem rows from the review response. */}
+      {ideas.problems.length > 0 && ideas.view !== "review" ? (
         <Notice variant="warning">
           <details className="idea-problems-details" data-testid="ideas-problems">
             <summary>

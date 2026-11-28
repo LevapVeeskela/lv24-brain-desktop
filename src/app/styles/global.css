@@ -2824,6 +2824,111 @@ body.has-idea-drawer .feedback-channel {
   min-width: 0;
 }
 
+/* List surfaces open the snooze menu downward, inside the scroll area. */
+.idea-snooze-menu.is-below {
+  top: calc(100% + var(--space-1));
+  bottom: auto;
+}
+
+/* A trigger near the start edge opens its menu toward the end edge. */
+.idea-snooze-menu.is-start {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+}
+
+/* K6 weekly review tab. */
+.idea-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.idea-review-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  flex-wrap: wrap;
+  padding-inline: var(--space-3);
+}
+
+.idea-review-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-min);
+  cursor: pointer;
+}
+
+.idea-review-stale .input {
+  min-height: var(--control-min);
+  padding-block: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.idea-review-bulk {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-lg);
+  background: var(--accent-subtle);
+}
+
+.idea-review-bulk-count {
+  margin-inline-end: auto;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* Row menus must escape the list's rounded clip. */
+.idea-review-list {
+  overflow: visible;
+}
+
+.idea-review-row {
+  grid-template-columns: var(--control-check) minmax(0, 1fr) auto auto;
+}
+
+.idea-review-row.is-selected {
+  background: var(--accent-subtle);
+}
+
+.idea-review-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+
+.idea-review-actions .btn {
+  padding: var(--space-1) var(--space-2);
+}
+
+.idea-review-drop-reason {
+  width: 100%;
+  resize: vertical;
+}
+
+@media (max-width: 780px) {
+  .idea-review-row {
+    grid-template-columns: var(--control-check) minmax(0, 1fr) auto;
+  }
+  .idea-review-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+  }
+  /* Row actions wrap to the start edge here; keep the menu on screen. */
+  .idea-review-actions .idea-snooze-menu {
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+  }
+}
+
 .idea-preview-list {
   display: flex;
   flex-direction: column;
