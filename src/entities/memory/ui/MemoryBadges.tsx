@@ -5,6 +5,7 @@ import {
   confidenceBand,
   type DecisionStatus,
   type Proposal,
+  type ProposalKind,
   type ProvenanceOrigin,
   type RecordKind,
   type RecordScope,
@@ -29,6 +30,15 @@ const kindKey: Record<RecordKind, MessageKey> = {
 export function RecordKindBadge({ kind }: { kind: RecordKind }) {
   const { t } = useI18n();
   return <Badge tone={kindTone[kind]}>{t(kindKey[kind])}</Badge>;
+}
+
+/** A proposal kind badge; `idea` is a proposal kind but not a memory record kind. */
+export function ProposalKindBadge({ kind }: { kind: ProposalKind }) {
+  const { t } = useI18n();
+  if (kind === "idea") {
+    return <Badge tone="info">{t("inbox.kind.idea")}</Badge>;
+  }
+  return <RecordKindBadge kind={kind} />;
 }
 
 export function RecordStatusBadge({ status }: { status: string }) {

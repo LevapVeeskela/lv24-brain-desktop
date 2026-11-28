@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { observer } from "mobx-react-lite";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { EngineStore } from "@/entities/engine/model/EngineStore";
 import type { ReviewStore } from "@/entities/memory/model/ReviewStore";
 import {
@@ -11,7 +11,7 @@ import {
 } from "@/entities/memory/model/types";
 import {
   ConfidenceBadge,
-  RecordKindBadge,
+  ProposalKindBadge,
   SourceHealthBadges,
 } from "@/entities/memory/ui/MemoryBadges";
 import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
@@ -27,7 +27,14 @@ import { Loading } from "@/shared/ui/Loading";
 import { Notice } from "@/shared/ui/Notice";
 import { useFeedback } from "@/shared/ui/Feedback";
 import { DigestStore } from "../model/DigestStore";
+import {
+  acceptProposal,
+  ideaFocusPath,
+  isIdeaProposal,
+  rejectProposal,
+} from "../model/ideaProposal";
 import { nextSelection, sortProposals } from "../model/queue";
+import { IdeaProposalPreview } from "./IdeaProposalPreview";
 
 const PROPOSAL_PREVIEW_TOKENS = 600;
 
@@ -122,6 +129,7 @@ export const InboxPage = observer(function InboxPage({
 }) {
   const { t, locale } = useI18n();
   const { notify } = useFeedback();
+  const navigate = useNavigate();
   const projectId = projects.selectedId;
   const dataReady = review.isReadyFor(projectId);
   const [fallbackDigest] = useState(() => new DigestStore());
@@ -236,21 +244,29 @@ export const InboxPage = observer(function InboxPage({
       notify(t("inbox.acceptBlocked"), "error");
       return;
     }
-    const outcome = await review.promote(targetProject, proposal.id, {
-      as: proposal.kind,
-      status: "proposed",
-      title: title.trim() && title.trim() !== proposal.title ? title.trim() : undefined,
-      force: proposal.sourceStale || proposal.sourceOrphan ? true : undefined,
-      yes: proposal.localOnly ? true : undefined,
-    });
+    const outcome = await acceptProposal(review, targetProject, proposal, title);
     if (outcome) {
-      notify(
-        t("inbox.promoted", {
-          kind: outcome.recordKind ?? proposal.kind,
-          id: outcome.recordId ?? proposal.id,
-        }),
-        "success",
-      );
+      if (isIdeaProposal(proposal)) {
+        const ideaId = outcome.recordId;
+        notify(
+          t("inbox.ideaAccepted", { title: outcome.recordTitle ?? proposal.title }),
+          "success",
+          ideaId
+            ? {
+                label: t("inbox.openIdea"),
+                run: () => navigate(ideaFocusPath(ideaId)),
+              }
+            : undefined,
+        );
+      } else {
+        notify(
+          t("inbox.promoted", {
+            kind: outcome.recordKind ?? proposal.kind,
+            id: outcome.recordId ?? proposal.id,
+          }),
+          "success",
+        );
+      }
       setChecked((current) => current.filter((id) => id !== proposal.id));
     } else {
       notify(t("inbox.actionFailed"), "error");
@@ -262,7 +278,7 @@ export const InboxPage = observer(function InboxPage({
     if (!targetProject || !engine.isRunning || review.isBusy(proposal.id)) {
       return;
     }
-    const outcome = await review.dismiss(targetProject, proposal.id, {});
+    const outcome = await rejectProposal(review, targetProject, proposal);
     if (outcome) {
       notify(t("inbox.dismissed"), "success");
       setChecked((current) => current.filter((id) => id !== proposal.id));
@@ -312,6 +328,9 @@ export const InboxPage = observer(function InboxPage({
       return;
     }
     const kind = checkedProposals[0].kind;
+    if (kind === "idea") {
+      return;
+    }
     const promoted = await review.promoteMany(
       projectId,
       checkedProposals.map((proposal) => proposal.id),
@@ -731,15 +750,22 @@ export const InboxPage = observer(function InboxPage({
                       >
                         <span className="queue-title">{proposal.title}</span>
                         <span className="badge-row">
-                          <RecordKindBadge kind={proposal.kind} />
-                          <ConfidenceBadge confidence={proposal.confidence} />
-                          <SourceHealthBadges proposal={proposal} />
+                          <ProposalKindBadge kind={proposal.kind} />
+                          {isIdeaProposal(proposal) ? null : (
+                            <ConfidenceBadge confidence={proposal.confidence} />
+                          )}
+                          {isIdeaProposal(proposal) ? null : (
+                            <SourceHealthBadges proposal={proposal} />
+                          )}
                           {review.allProjects ? (
                             <Badge tone="neutral">{proposal.projectId}</Badge>
                           ) : null}
                         </span>
                         <span className="muted small">
-                          {proposal.connectionId} ·{" "}
+                          {isIdeaProposal(proposal)
+                            ? t("inbox.proposedByAgent")
+                            : proposal.connectionId}{" "}
+                          ·{" "}
                           {formatRelativeTime(proposal.createdAt, locale)}
                         </span>
                         {proposal.snoozed && proposal.snoozedUntil ? (
@@ -777,8 +803,10 @@ export const InboxPage = observer(function InboxPage({
                     <h3>{active.title}</h3>
                   )}
                   <div className="badge-row">
-                    <RecordKindBadge kind={active.kind} />
-                    <ConfidenceBadge confidence={active.confidence} />
+                    <ProposalKindBadge kind={active.kind} />
+                    {isIdeaProposal(active) ? null : (
+                      <ConfidenceBadge confidence={active.confidence} />
+                    )}
                     <Badge>{t(`inbox.status.${active.status}` as MessageKey)}</Badge>
                     {active.snoozed ? (
                       <Badge tone="warning">
@@ -790,20 +818,30 @@ export const InboxPage = observer(function InboxPage({
                           : ""}
                       </Badge>
                     ) : null}
-                    <SourceHealthBadges proposal={active} />
+                    {isIdeaProposal(active) ? null : (
+                      <SourceHealthBadges proposal={active} />
+                    )}
                     {review.allProjects ? (
                       <Badge tone="neutral">{active.projectId}</Badge>
                     ) : null}
                   </div>
                   <dl className="details">
                     <dt>{t("inbox.kind")}</dt>
-                    <dd><RecordKindBadge kind={active.kind} /></dd>
+                    <dd><ProposalKindBadge kind={active.kind} /></dd>
                     <dt>{t("inbox.connection")}</dt>
-                    <dd>{active.connectionId}</dd>
+                    <dd>
+                      {isIdeaProposal(active)
+                        ? t("inbox.proposedByAgent")
+                        : active.connectionId}
+                    </dd>
                     <dt>{t("inbox.age")}</dt>
                     <dd>{formatRelativeTime(active.createdAt, locale)}</dd>
-                    <dt>{t("inbox.rule")}</dt>
-                    <dd>{active.rule ?? t("common.none")}</dd>
+                    {isIdeaProposal(active) ? null : (
+                      <>
+                        <dt>{t("inbox.rule")}</dt>
+                        <dd>{active.rule ?? t("common.none")}</dd>
+                      </>
+                    )}
                   </dl>
 
                   <section
@@ -819,9 +857,15 @@ export const InboxPage = observer(function InboxPage({
                       </p>
                     ) : listedBody !== undefined || preview ? (
                       <>
-                        <p className="proposal-body">
-                          {listedBody ?? preview?.body}
-                        </p>
+                        {isIdeaProposal(active) ? (
+                          <IdeaProposalPreview
+                            text={listedBody ?? preview?.body ?? ""}
+                          />
+                        ) : (
+                          <p className="proposal-body">
+                            {listedBody ?? preview?.body}
+                          </p>
+                        )}
                         {listed?.bodyTruncated || preview?.bodyTruncated ? (
                           <p className="muted small">
                             {t("inbox.previewTruncated", {
@@ -843,7 +887,7 @@ export const InboxPage = observer(function InboxPage({
                     </Link>
                   </section>
 
-                  {active.sourceStale || active.sourceOrphan ? (
+                  {!isIdeaProposal(active) && (active.sourceStale || active.sourceOrphan) ? (
                     <label className="checkbox">
                       <input
                         type="checkbox"
@@ -853,7 +897,7 @@ export const InboxPage = observer(function InboxPage({
                       {t("inbox.force")}
                     </label>
                   ) : null}
-                  {active.localOnly ? (
+                  {!isIdeaProposal(active) && active.localOnly ? (
                     <label className="checkbox">
                       <input
                         type="checkbox"

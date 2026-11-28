@@ -40,7 +40,7 @@ export type RelationStatus = (typeof RELATION_STATUSES)[number];
 export const FINDING_SEVERITIES = ["error", "warn", "info"] as const;
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
 
-export const PROPOSAL_KINDS = ["decision", "attempt", "note"] as const;
+export const PROPOSAL_KINDS = ["decision", "attempt", "note", "idea"] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 export const PROPOSAL_STATUSES = [
@@ -436,7 +436,8 @@ export interface QuarantineQuery {
 }
 
 export interface ProposalDecision {
-  as?: ProposalKind;
+  /** Never `idea`: an idea proposal only becomes an idea, so it sends no `as`. */
+  as?: Exclude<ProposalKind, "idea">;
   status?: ProposalDecisionStatus;
   title?: string;
   force?: boolean;
@@ -508,6 +509,10 @@ export function proposalBlockers(
   proposal: Proposal,
 ): Array<"stale" | "orphan" | "local-only"> {
   const blockers: Array<"stale" | "orphan" | "local-only"> = [];
+  // An agent-proposed idea has no source item, so no source-health check applies.
+  if (proposal.kind === "idea") {
+    return blockers;
+  }
   if (proposal.sourceStale) {
     blockers.push("stale");
   }
@@ -525,6 +530,10 @@ export function isPromotableBulk(proposals: readonly Proposal[]): boolean {
     return false;
   }
   const kind = proposals[0].kind;
+  // An accepted idea needs its own "Open idea" toast, so ideas are one by one.
+  if (kind === "idea") {
+    return false;
+  }
   return proposals.every(
     (proposal) =>
       proposal.kind === kind &&

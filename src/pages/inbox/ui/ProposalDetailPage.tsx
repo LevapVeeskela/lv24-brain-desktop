@@ -3,13 +3,14 @@ import { observer } from "mobx-react-lite";
 import { Link, useParams } from "react-router-dom";
 import type { EngineStore } from "@/entities/engine/model/EngineStore";
 import type { ReviewStore } from "@/entities/memory/model/ReviewStore";
-import { RecordKindBadge } from "@/entities/memory/ui/MemoryBadges";
+import { ProposalKindBadge } from "@/entities/memory/ui/MemoryBadges";
 import { useI18n } from "@/shared/i18n";
 import { Badge } from "@/shared/ui/Badge";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Loading } from "@/shared/ui/Loading";
 import { Notice } from "@/shared/ui/Notice";
+import { IdeaProposalPreview } from "./IdeaProposalPreview";
 
 const DETAIL_MAX_TOKENS = 2000;
 
@@ -61,7 +62,7 @@ export const ProposalDetailPage = observer(function ProposalDetailPage({
           <h2>{preview?.title ?? t("common.loading")}</h2>
           {preview ? (
             <span className="badge-row">
-              <RecordKindBadge kind={preview.kind} />
+              <ProposalKindBadge kind={preview.kind} />
               <Badge>{preview.status}</Badge>
               <Badge tone="neutral">{preview.projectId}</Badge>
             </span>
@@ -93,7 +94,11 @@ export const ProposalDetailPage = observer(function ProposalDetailPage({
               </span>
             </Notice>
           ) : null}
-          <p className="proposal-body">{preview.body}</p>
+          {preview.kind === "idea" ? (
+            <IdeaProposalPreview text={preview.body} />
+          ) : (
+            <p className="proposal-body">{preview.body}</p>
+          )}
           <p className="muted small">
             {t("memory.tokens", { count: preview.bodyTokens })} ·{" "}
             {t("inbox.readOnly")}

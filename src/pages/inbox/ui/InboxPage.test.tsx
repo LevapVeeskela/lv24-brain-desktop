@@ -54,6 +54,50 @@ describe("InboxPage", () => {
     expect(html).toMatch(/disabled=""[^>]*>Accept 0<\/button>/);
   });
 
+  it("renders an agent idea proposal without source-health UI or kind conversion", () => {
+    const { projects, review, engine } = stores();
+    review.loaded = true;
+    review.report = reviewReport([
+      proposal({
+        id: "prop-idea",
+        kind: "idea",
+        title: "Review the nightly digest",
+        confidence: 0.5,
+        connectionId: "agent",
+        rule: "agent-propose",
+        sourceStale: true,
+        sourceOrphan: true,
+        localOnly: true,
+      }),
+    ]);
+    review.bodies = {
+      "prop-idea": proposal({
+        id: "prop-idea",
+        kind: "idea",
+        body: "Title:\nReview the nightly digest\n\nDue:\n2026-12-01\n\nPriority:\nhigh\n\nBody:\n- check findings",
+        bodyOmitted: false,
+      }),
+    };
+    const html = renderPage(
+      <InboxPage review={review} projects={projects} engine={engine} />,
+    );
+    expect(html).toContain("Review the nightly digest");
+    expect(html).toContain('data-testid="inbox-idea-proposal"');
+    expect(html).toContain('data-testid="inbox-idea-due"');
+    expect(html).toContain("High");
+    expect(html).toContain('data-testid="inbox-idea-priority"');
+    expect(html).toContain("check findings");
+    expect(html).toContain("Proposed by agent");
+    expect(html).not.toContain("confidence");
+    expect(html).not.toContain("agent-propose");
+    expect(html).not.toContain("stale source");
+    expect(html).not.toContain("local only");
+    expect(html).not.toContain("Promote a stale or orphaned source");
+    expect(html).not.toContain("This candidate came from a local-only source.");
+    expect(html).not.toContain("Resolve the source-health checkboxes first.");
+    expect(html).not.toContain("Promote as");
+  });
+
   it("requires force for a stale source", () => {
     const { projects, review, engine } = stores();
     review.loaded = true;

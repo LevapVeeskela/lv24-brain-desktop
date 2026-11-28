@@ -9,6 +9,8 @@
  * /scripts/design-preview.html?window=notes&locale=ru&ctx=idea:idea-fixture-long-title-01jcs0000000000000000000
  * Quick capture (1.9 task 21): `window=capture`, optionally `capture=fail`
  * (the POST fails) or `capture=conflict` (Settings reports a taken shortcut).
+ * Inbox idea proposal (1.9 task 23): #/inbox shows a fictional agent idea
+ * proposal; add `inbox=detail` to hide the queue and show its detail.
  * Reminder actions (1.9 task 22): `reminders=fallback` shows the in-app
  * fallback banners (a timed and an all-day idea); `reminders=hidden` does the
  * same with hideTitles on. Done opens #/ideas?focus=<id>&confirm=done.
@@ -427,6 +429,69 @@ let reminderFallbacks = remindersScenario === "fallback" || hideReminderTitles
       }))
   : [];
 
+/**
+ * K5 (1.9 task 23): Inbox with a fictional agent idea proposal beside a digest
+ * decision proposal. Mocks /v1/review and /v1/proposals (read-only; promote
+ * and dismiss echo a receipt).
+ */
+const ideaProposalTitle = locale === "ru"
+  ? "Разобрать подписки на рассылки"
+  : locale === "zh"
+    ? "整理订阅邮件"
+    : "Review mailing list subscriptions";
+const fixtureProposals = [
+  {
+    id: "prop-idea-fixture", project_id: "lv24-brain", kind: "idea", title: ideaProposalTitle,
+    rule: "agent-propose", confidence: 0.5, status: "pending", connection_id: "agent",
+    created_at: new Date(Date.now() - 3600_000).toISOString(), updated_at: new Date().toISOString(),
+    source_stale: false, source_orphan: false, local_only: false,
+    body: `Title:
+${ideaProposalTitle}
+
+Due:
+${new Date(Date.now() + 3 * 86400_000).toISOString().slice(0, 10)}
+
+Priority:
+high
+
+Body:
+- Unsubscribe from unused lists
+- Keep the release newsletter
+
+Agent noticed 14 unread digests.`,
+  },
+  {
+    id: "prop-decision-fixture", project_id: "lv24-brain", kind: "decision", title: "Use SQLite FTS5 for search",
+    rule: "decision-keyword", confidence: 0.82, status: "pending", connection_id: "github-main",
+    created_at: new Date(Date.now() - 86400_000).toISOString(), updated_at: new Date().toISOString(),
+    source_stale: false, source_orphan: false, local_only: false,
+    body: "Prefer FTS5 because it ships with SQLite.",
+  },
+];
+
+function proposalsApi(method: string, path: string): ReturnType<typeof response> | null {
+  if (path === "/v1/review" && method === "GET") {
+    return response({
+      project_id: "lv24-brain", project_ids: [], all_projects: false, findings: [], due_reviews: [],
+      proposals: { items: fixtureProposals.map(({ body: _body, ...item }) => item), pending_count: fixtureProposals.length, snoozed_count: 0 },
+      quarantined_count: 0,
+    });
+  }
+  if (path === "/v1/proposals" && method === "GET") {
+    return response({ page: 1, page_size: 200, has_more: false, items: fixtureProposals, total: fixtureProposals.length });
+  }
+  const action = path.match(/^\/v1\/proposals\/[^/]+\/([^/]+)\/(promote|dismiss)$/);
+  if (action && method === "POST") {
+    const dismissed = action[2] === "dismiss";
+    return response({
+      project_id: "lv24-brain", proposal_id: decodeURIComponent(action[1]),
+      proposal_status: dismissed ? "dismissed" : "promoted", already: false, dismissed, dry_run: false,
+      ...(dismissed ? {} : { record_kind: "idea", record_id: "idea-fixture-accepted", record_title: ideaProposalTitle }),
+    });
+  }
+  return null;
+}
+
 function response(body: unknown, status = 200) {
   return { status, contentType: "application/json", body: JSON.stringify(body) };
 }
@@ -443,6 +508,10 @@ async function localApi(args: Record<string, unknown>) {
   const method = String(args.method);
   if (path.startsWith("/v1/memos")) {
     const handled = await memosApi(method, path, url.searchParams, args.body);
+    if (handled) return handled;
+  }
+  if (path === "/v1/review" || path.startsWith("/v1/proposals")) {
+    const handled = proposalsApi(method, path);
     if (handled) return handled;
   }
   if (path.startsWith("/v1/ideas")) {
@@ -569,3 +638,9 @@ if (!root) throw new Error("Fixture root is missing");
 // Match production effect semantics. Development StrictMode intentionally
 // remounts effects and can duplicate pending mocked event subscriptions.
 ReactDOM.createRoot(root).render(<App />);
+// `inbox=detail` hides the queue so the idea proposal detail fits the screenshot.
+if (query.get("inbox") === "detail") {
+  const hideQueue = document.createElement("style");
+  hideQueue.textContent = ".inbox-queue { display: none; }";
+  document.head.appendChild(hideQueue);
+}

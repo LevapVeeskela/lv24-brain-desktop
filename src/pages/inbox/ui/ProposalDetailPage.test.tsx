@@ -46,6 +46,19 @@ describe("ProposalDetailPage", () => {
     expect(html).toContain("Back to the queue");
   });
 
+  it("renders an idea proposal as fields instead of raw text", () => {
+    const html = renderDetail(
+      proposalDetail({
+        kind: "idea",
+        title: "Review the nightly digest",
+        body: "Title:\nReview the nightly digest\n\nPriority:\nlow\n\nBody:\nSome notes",
+      }),
+    );
+    expect(html).toContain('data-testid="inbox-idea-proposal"');
+    expect(html).toContain("Low");
+    expect(html).toContain("Some notes");
+  });
+
   it("renders a not-found state for an unknown route id", () => {
     const review = new ReviewStore(memorySource());
     const html = renderPage(
