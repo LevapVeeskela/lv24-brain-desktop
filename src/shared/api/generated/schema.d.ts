@@ -1207,7 +1207,7 @@ export interface paths {
                     project: components["parameters"]["Project"];
                     /** @description Repeated or comma-separated: pending, stale, promoted, dismissed. */
                     status?: string[];
-                    kind?: "decision" | "attempt" | "note";
+                    kind?: "decision" | "attempt" | "note" | "idea";
                     limit?: components["parameters"]["Limit"];
                     /** @description Opaque next_cursor from the previous page; bound to its query. */
                     cursor?: components["parameters"]["Cursor"];
@@ -2046,6 +2046,8 @@ export interface paths {
                     /** @description Case-insensitive substring over title, body and tags. */
                     q?: string;
                     limit?: number;
+                    /** @description Additive. false (or 0) skips the problem-row scan, for pollers such as the desktop reminders; problems is then empty. Default true. */
+                    problems?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -2067,7 +2069,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** @description Creates one idea through the shared add use case: project resolution, redaction, write limits, ID allocation and search projection are the CLI's. due_at and due_date are mutually exclusive; send one or neither. */
+        /** @description Creates one idea through the shared add use case: project resolution, redaction, write limits, ID allocation and search projection are the CLI's. due_at and due_date are mutually exclusive; send one or neither. parse_due: true takes a trailing natural-language date from the title when no due is sent. */
         post: {
             parameters: {
                 query?: never;
@@ -2145,6 +2147,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ideas/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The read-only weekly review of ideas. Each idea appears only in the first matching section, in this order: overdue (open or doing, past due), stale (open or doing, not updated for stale_days), undated (open or doing, no due) and old_someday (someday, not updated for 30 days). Done and dropped ideas never appear and the review never changes a status. Order: overdue by due, oldest first; the other sections by updated_at, oldest first; ties by created_at then id. Rows carry no body. problems lists idea files the store skipped. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description A registered project id, alias or path; omitted reviews every project. */
+                    project?: string;
+                    stale_days?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The weekly review */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IdeaReview"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ideas/ical": {
         parameters: {
             query?: never;
@@ -2204,7 +2248,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description One idea with its body. The id is globally unique, so no project selector is needed. An unknown id is 404; a conflicted or unparsable file is 409 with its path and reason in the message and never a zero idea. */
+        /** @description One idea with its body. The id is globally unique, so no project selector is needed. An unknown id is 404; a conflicted or unparsable file, or an id stored in two projects, is 409 with error.problem {path, reason} (and the same text in the message) and never a zero idea. */
         get: {
             parameters: {
                 query?: never;
@@ -2232,7 +2276,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** @description Moves the idea file to the project trash and never hard-deletes it. The move is reversible with POST /v1/ideas/{id}/restore. An unknown live id is 404; a problem file is 409 and stays untouched. */
+        /** @description Moves the idea file to the project trash and never hard-deletes it. The move is reversible with POST /v1/ideas/{id}/restore. An unknown live id is 404; a problem file is 409 with error.problem and stays untouched. */
         delete: {
             parameters: {
                 query?: never;
@@ -2260,7 +2304,7 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        /** @description Edits one idea in place. Omitted fields are unchanged; clear_due, clear_reminder and clear_tags are the only way to remove a value. Setting due_at or due_date clears the other and status follows the record transitions. expected_updated_at is the revision read; a stale value returns 409 with error.current_revision and writes nothing. project_source appears only when the request moved the idea. */
+        /** @description Edits one idea in place. Omitted fields are unchanged; clear_due, clear_reminder and clear_tags are the only way to remove a value. Setting due_at or due_date clears the other and status follows the record transitions. expected_updated_at is the revision read; a stale value returns 409 with error.current_revision and writes nothing, while a problem file returns 409 with error.problem. project_source appears only when the request moved the idea. */
         patch: {
             parameters: {
                 query?: never;
@@ -2325,6 +2369,284 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["IdeaShow"];
+                    };
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ideas/{id}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Moves the due of one idea and keeps its shape: an all-day idea stays all-day (due_date becomes the parsed date), a timed idea stays timed and keeps its time of day when until has none, an idea without a due takes the parsed shape. until is a natural-language phrase, YYYY-MM-DD or RFC3339. The reminder lead is unchanged and the idea is never marked done. A done or dropped idea, an empty or unparsable until and a malformed expected_updated_at are 400; an unknown id is 404; a stale expected_updated_at is 409 with error.current_revision and writes nothing, while a problem file is 409 with error.problem. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["IdeaSnooze"];
+                };
+            };
+            responses: {
+                /** @description The snoozed idea with its body */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["IdeaShow"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                413: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Lists memos (personal notes) from every registered project by default, or from one resolved project. Items carry their body. total counts matches before paging; next_cursor is present only when another page exists and is bound to the query. Unparsable or conflicted active memo files are reported in problems and never dropped; a trashed listing has no problem rows. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description A registered project id, alias or path; omit it to list every project. Never created. */
+                    project?: string;
+                    /** @description Only memos anchored to this idea id. */
+                    idea?: string;
+                    /** @description Only memos anchored to this record id. */
+                    record?: string;
+                    /** @description 1 lists only pinned memos, 0 only unpinned; omit it for both. */
+                    pinned?: boolean;
+                    /** @description Case-insensitive substring over title and body. */
+                    q?: string;
+                    /** @description active (default) or trashed. */
+                    status?: "active" | "trashed";
+                    limit?: number;
+                    /** @description Opaque next_cursor from the previous page; bound to its query. */
+                    cursor?: components["parameters"]["Cursor"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of memos, the problem rows and the pre-paging match count */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemoPage"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** @description Creates one memo as the human author. source is desktop when the request carries X-Brain-Client: desktop, otherwise api. Without project_id the memo goes to idea_id's project, else to the personal project, which is created only when create_personal is true (otherwise 400 validation memo.project). Body and title are redacted on write; a memo needs a body or a title. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description desktop marks the memo source as desktop; any other value or none is api. */
+                    "X-Brain-Client"?: string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemoCreate"];
+                };
+            };
+            responses: {
+                /** @description The created memo with its body */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemoWrite"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                413: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One live memo with its body. The id is globally unique. An unknown or trashed id is 404; a conflicted or unparsable file is 409 with error.problem {path, reason} and never a zero memo. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The memo with its body */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemoWrite"];
+                    };
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        post?: never;
+        /** @description Moves the memo file to the project trash and never hard-deletes it; there is no purge route. Reversible with POST /v1/memos/{id}/restore. An unknown live id is 404; a problem file is 409 with error.problem and stays untouched. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The memo was moved to the trash */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** @description Edits title, body or pinned as the human author. expected_updated_at is required (the updated_at the client read): a stale value is 409 with error.current_revision and error.memo (the stored memo) and writes nothing. error.memo is omitted only when the re-read fails. A problem file is 409 with error.problem. */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemoPatch"];
+                };
+            };
+            responses: {
+                /** @description The edited memo with its body */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemoWrite"];
+                    };
+                };
+                400: components["responses"]["Error"];
+                403: components["responses"]["Error"];
+                404: components["responses"]["Error"];
+                409: components["responses"]["Error"];
+                413: components["responses"]["Error"];
+                500: components["responses"]["Error"];
+            };
+        };
+        trace?: never;
+    };
+    "/v1/memos/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Restores one trashed memo and returns it with its body. A missing trashed id is 404; a live file with the same id is 409 and is never overwritten. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["ID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The restored memo with its body */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemoWrite"];
                     };
                 };
                 404: components["responses"]["Error"];
@@ -2587,7 +2909,7 @@ export interface components {
             project_id: string;
             external_id?: string;
             /** @enum {string} */
-            kind: "decision" | "attempt" | "note";
+            kind: "decision" | "attempt" | "note" | "idea";
             title: string;
             rule?: string;
             confidence: number;
@@ -2621,7 +2943,7 @@ export interface components {
             id: string;
             project_id: string;
             /** @enum {string} */
-            kind: "decision" | "attempt" | "note";
+            kind: "decision" | "attempt" | "note" | "idea";
             title: string;
             status: string;
             /** Format: date-time */
@@ -2966,7 +3288,7 @@ export interface components {
             tags: string[];
             source?: {
                 /** @enum {string} */
-                type: "session" | "note" | "decision" | "commit" | "manual" | "desktop";
+                type: "session" | "note" | "decision" | "commit" | "manual" | "desktop" | "proposal";
                 id?: string;
                 harness?: string;
             } | null;
@@ -3044,6 +3366,15 @@ export interface components {
             due_today: number;
             muted: boolean;
         };
+        IdeaReview: {
+            /** @description The stale window used. */
+            stale_days: number;
+            overdue: components["schemas"]["Idea"][];
+            stale: components["schemas"]["Idea"][];
+            undated: components["schemas"]["Idea"][];
+            old_someday: components["schemas"]["Idea"][];
+            problems: components["schemas"]["IdeaProblem"][];
+        };
         IdeaCreate: {
             title: string;
             /** @description Markdown body; the enforced write limit is 1 MiB of bytes. */
@@ -3067,6 +3398,20 @@ export interface components {
             };
             /** @description Optional completion or drop note; reopening via status open clears it. */
             completion_note?: string | null;
+            /**
+             * @description When true and neither due_at nor due_date is sent, a trailing natural-language date phrase (en + ru: today, tomorrow, a weekday, next week, in N d|h|w, через N дн|ч|нед, optional HH:MM or H) is removed from the title and becomes the due. Only a trailing phrase is taken; an ambiguous phrase or a title that is only a date leaves the title unchanged and sets no due.
+             * @default false
+             */
+            parse_due: boolean;
+        };
+        IdeaSnooze: {
+            /** @description New due: a phrase (tomorrow, fri 9:00, next week, in 3 days, завтра), YYYY-MM-DD or RFC3339. */
+            until: string;
+            /**
+             * Format: date-time
+             * @description The updated_at the client read; a stale value is 409 and writes nothing.
+             */
+            expected_updated_at?: string;
         };
         IdeaPatch: {
             title?: string;
@@ -3094,6 +3439,77 @@ export interface components {
             /** @description Optional completion or drop note; reopening via status open clears it. */
             completion_note?: string | null;
         };
+        Memo: {
+            id: string;
+            project_id: string;
+            /** @description Empty when the memo has no explicit title. */
+            title: string;
+            /** @description The title, or one derived from the first body line. */
+            effective_title: string;
+            /** @description Markdown, redacted on write, at most 64 KiB. */
+            body?: string;
+            /** @enum {string} */
+            author: "human" | "agent";
+            /** @description The agent harness of an agent memo; empty otherwise. */
+            harness: string;
+            /** @enum {string} */
+            source: "desktop" | "cli" | "mcp" | "api";
+            links: {
+                idea: string;
+                record: string;
+            };
+            pinned: boolean;
+            /** Format: date-time */
+            created_at: string | null;
+            /**
+             * Format: date-time
+             * @description The compare-and-swap token PATCH expects as expected_updated_at.
+             */
+            updated_at: string | null;
+            /** @enum {string} */
+            updated_by: "human" | "agent";
+            /** @description Logical storage path, forward slashes; under trash/memos for a trashed memo. */
+            path: string;
+        };
+        MemoPage: {
+            items: components["schemas"]["Memo"][];
+            /** @description Matches before paging. */
+            total: number;
+            /** @description Present only when another page exists. */
+            next_cursor?: string;
+            problems: components["schemas"]["MemoProblem"][];
+        };
+        MemoProblem: {
+            path: string;
+            /** @enum {string} */
+            kind: "memo";
+            reason: string;
+        };
+        MemoWrite: {
+            memo: components["schemas"]["Memo"];
+        };
+        MemoCreate: {
+            project_id?: string;
+            idea_id?: string;
+            record_id?: string;
+            title?: string;
+            /** @description May be empty when title is set. */
+            body: string;
+            /** @default false */
+            pinned: boolean;
+            /**
+             * @description Confirms creating the personal project when the memo lands there and it does not exist yet.
+             * @default false
+             */
+            create_personal: boolean;
+        };
+        MemoPatch: {
+            /** Format: date-time */
+            expected_updated_at: string;
+            title?: string;
+            body?: string;
+            pinned?: boolean;
+        };
     };
     responses: {
         /** @description Sanitized API error */
@@ -3107,6 +3523,14 @@ export interface components {
                         code: string;
                         message: string;
                         current_revision?: string;
+                        /** @description Additive. Set on a 409 for a record file the engine cannot read (git conflict markers, malformed frontmatter, an idea id stored in two projects): resolve the file in git; a refetch and retry cannot succeed. Absent on a stale-revision 409, which carries current_revision instead. */
+                        problem?: {
+                            /** @description Path relative to the data directory, forward slashes. */
+                            path: string;
+                            reason: string;
+                        };
+                        /** @description Additive. Set only on a stale-revision 409 of PATCH /v1/memos/{id}: the stored memo, so a client can resolve the conflict without another read. Omitted when the re-read fails. */
+                        memo?: components["schemas"]["Memo"];
                     };
                 };
             };

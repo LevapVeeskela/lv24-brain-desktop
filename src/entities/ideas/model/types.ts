@@ -75,6 +75,11 @@ export interface IdeaFilter {
   dueAfter?: string;
   query?: string;
   limit?: number;
+  /**
+   * `false` skips the engine's problem-row scan (pollers such as reminders);
+   * `problems` is then empty. Omitted keeps the default scan.
+   */
+  problems?: boolean;
 }
 
 /** An unreadable or conflicted file; the rest of the list stays usable. */
@@ -107,6 +112,29 @@ export interface IdeaCreateInput {
   source?: IdeaSourceRef;
   /** Completion note when the idea is created already done/dropped. */
   completionNote?: string;
+  /**
+   * Ask the engine to lift a trailing natural-language date phrase out of the
+   * title into the due. Ignored by the engine when a due is already sent.
+   */
+  parseDue?: boolean;
+}
+
+/** The weekly review: each idea appears in its first matching section only. */
+export interface IdeaReview {
+  /** The stale window the engine used, in days. */
+  staleDays: number;
+  overdue: Idea[];
+  stale: Idea[];
+  undated: Idea[];
+  oldSomeday: Idea[];
+  problems: IdeaProblem[];
+}
+
+export interface IdeaReviewRequest {
+  /** A registered project id; omitted reviews every project. */
+  projectId?: string;
+  /** 1..365; the engine defaults to 14. */
+  staleDays?: number;
 }
 
 /**

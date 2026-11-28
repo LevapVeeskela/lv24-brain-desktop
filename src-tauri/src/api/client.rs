@@ -8,6 +8,11 @@ use crate::error::{AppError, AppResult};
 
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
+/// Identifies every request from this app so the engine records
+/// `source: desktop` on memos it creates (`X-Brain-Client: desktop`).
+const CLIENT_HEADER: &str = "x-brain-client";
+const CLIENT_NAME: &str = "desktop";
+
 /// Shared HTTP clients. Loopback requests must never use a system proxy, and
 /// redirects are disabled so a compromised local service cannot bounce the
 /// bearer token to another host.
@@ -108,6 +113,7 @@ impl ApiClient {
                 &url,
             )
             .bearer_auth(&self.token)
+            .header(CLIENT_HEADER, CLIENT_NAME)
             .header(reqwest::header::ACCEPT, "application/json");
         if let Some(body) = body {
             request = request
@@ -284,6 +290,7 @@ mod tests {
         assert!(request.starts_with("get /v1/health"));
         assert!(request.contains("authorization: bearer 0123456789abcdef"));
         assert!(request.contains("accept: application/json"));
+        assert!(request.contains("x-brain-client: desktop"));
     }
 
     #[tokio::test]

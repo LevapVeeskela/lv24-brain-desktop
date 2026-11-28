@@ -5,11 +5,14 @@ import {
   ideaBriefQuery,
   ideaCreateBody,
   ideaIcalQuery,
+  ideaReview,
   ideaListQuery,
   ideaPatchBody,
   parseIdea,
   parseIdeaBrief,
   parseIdeaList,
+  parseIdeaReview,
+  snoozeIdea,
   updateIdea,
 } from "./ideasApi";
 
@@ -365,5 +368,111 @@ describe("idea API errors", () => {
       error: { code: "unsupported", message: "ideas need local or git mode" },
     });
     expect(errorMessage(unsupported)).toBe("ideas need local or git mode");
+  });
+});
+
+describe("idea API 0.29 additions", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("lists with problems=false only when asked", () => {
+    expect(ideaListQuery({ problems: false })).toMatchObject({
+      problems: false,
+    });
+    expect(ideaListQuery({}).problems).toBeUndefined();
+  });
+
+  it("sends parse_due only when requested", () => {
+    expect(
+      ideaCreateBody({ title: "Pay rent tomorrow", parseDue: true }),
+    ).toMatchObject({ parse_due: true });
+    expect(ideaCreateBody({ title: "x" }).parse_due).toBeUndefined();
+  });
+
+  it("snoozes with a phrase and the revision", async () => {
+    const post = vi.spyOn(apiClient, "POST").mockResolvedValue({
+      data: { idea: { ...timedRow, due_at: null, due_date: "2026-11-30" } },
+      error: undefined,
+      response: new Response("{}", { status: 200 }),
+    } as never);
+
+    const idea = await snoozeIdea("idea-1", "next week", "2026-11-26T07:00:00Z");
+
+    expect(idea.dueDate).toBe("2026-11-30");
+    expect(post).toHaveBeenCalledWith("/v1/ideas/{id}/snooze", {
+      params: { path: { id: "idea-1" } },
+      body: { until: "next week", expected_updated_at: "2026-11-26T07:00:00Z" },
+    });
+  });
+
+  it("snoozes without a revision and throws the conflict error", async () => {
+    const post = vi.spyOn(apiClient, "POST").mockResolvedValue({
+      data: undefined,
+      error: {
+        error: {
+          code: "conflict",
+          message: "stale",
+          current_revision: "2026-11-27T10:00:00Z",
+        },
+      },
+      response: new Response("{}", { status: 409 }),
+    } as never);
+
+    const error = await snoozeIdea("idea-1", "tomorrow").catch(
+      (e: unknown) => e,
+    );
+
+    expect(post).toHaveBeenCalledWith("/v1/ideas/{id}/snooze", {
+      params: { path: { id: "idea-1" } },
+      body: { until: "tomorrow" },
+    });
+    expect(error).toBeInstanceOf(LocalApiError);
+    expect((error as LocalApiError).currentRevision).toBe(
+      "2026-11-27T10:00:00Z",
+    );
+  });
+
+  it("maps the weekly review sections", async () => {
+    const get = vi.spyOn(apiClient, "GET").mockResolvedValue({
+      data: {
+        stale_days: 14,
+        overdue: [timedRow],
+        stale: [],
+        undated: [{ ...timedRow, id: "idea-u", due_at: null }],
+        old_someday: [],
+        problems: [
+          { path: "projects/x/ideas/bad.md", kind: "idea", reason: "bad" },
+        ],
+      },
+      error: undefined,
+      response: new Response("{}", { status: 200 }),
+    } as never);
+
+    const review = await ideaReview({ projectId: "lv24", staleDays: 30 });
+
+    expect(get).toHaveBeenCalledWith("/v1/ideas/review", {
+      params: { query: { project: "lv24", stale_days: 30 } },
+    });
+    expect(review.staleDays).toBe(14);
+    expect(review.overdue.map((idea) => idea.id)).toEqual([timedRow.id]);
+    expect(review.undated[0].id).toBe("idea-u");
+    expect(review.stale).toEqual([]);
+    expect(review.oldSomeday).toEqual([]);
+    expect(review.problems).toEqual([
+      { path: "projects/x/ideas/bad.md", reason: "bad" },
+    ]);
+  });
+
+  it("treats absent review problems as empty", () => {
+    expect(
+      parseIdeaReview({
+        stale_days: 7,
+        overdue: [],
+        stale: [],
+        undated: [],
+        old_someday: [],
+      }).problems,
+    ).toEqual([]);
   });
 });

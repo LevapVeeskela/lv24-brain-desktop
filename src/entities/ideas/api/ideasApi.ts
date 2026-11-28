@@ -23,6 +23,8 @@ import {
   type IdeaListResult,
   type IdeaProblem,
   type IdeaProjectSource,
+  type IdeaReview,
+  type IdeaReviewRequest,
   type IdeasSource,
   type IdeaSourceRef,
   type IdeaUpdateInput,
@@ -31,6 +33,11 @@ import {
 type IdeaRow = components["schemas"]["Idea"];
 type IdeaCreateBody = components["schemas"]["IdeaCreate"];
 type IdeaPatchBody = components["schemas"]["IdeaPatch"];
+
+/** The create body; the generated schema marks the `parse_due` default required. */
+export type IdeaCreateWire = Omit<IdeaCreateBody, "parse_due"> & {
+  parse_due?: boolean;
+};
 
 export interface IdeaIcalRequest {
   /** A registered project id; omitted exports every project. */
@@ -83,6 +90,12 @@ export interface IdeasApi extends IdeasSource {
   done(id: string): Promise<Idea>;
   reopen(id: string): Promise<Idea>;
   drop(id: string): Promise<Idea>;
+  /**
+   * Moves the due. `until` is a phrase ("tomorrow", "next week"), a date or
+   * RFC3339; a stale `expectedUpdatedAt` throws a 409 `LocalApiError`.
+   */
+  snooze(id: string, until: string, expectedUpdatedAt?: string): Promise<Idea>;
+  review(request?: IdeaReviewRequest): Promise<IdeaReview>;
   brief(request?: IdeaBriefRequest): Promise<IdeaBrief>;
   ical(request?: IdeaIcalRequest): Promise<string>;
 }
@@ -181,7 +194,7 @@ export function parseIdeaProblem(value: unknown, what: string): IdeaProblem {
 }
 
 /** Maps the camelCase create input to the wire body. */
-export function ideaCreateBody(input: IdeaCreateInput): IdeaCreateBody {
+export function ideaCreateBody(input: IdeaCreateInput): IdeaCreateWire {
   return {
     title: input.title,
     body: input.body,
@@ -195,6 +208,7 @@ export function ideaCreateBody(input: IdeaCreateInput): IdeaCreateBody {
     tags: input.tags,
     source: input.source,
     completion_note: input.completionNote,
+    parse_due: input.parseDue === true ? true : undefined,
   };
 }
 
@@ -272,6 +286,7 @@ export function ideaListQuery(filter: IdeaFilter): {
   due_after?: string;
   q?: string;
   limit?: number;
+  problems?: boolean;
 } {
   return {
     project: filter.projectId,
@@ -280,6 +295,8 @@ export function ideaListQuery(filter: IdeaFilter): {
     due_after: filter.dueAfter,
     q: filter.query,
     limit: filter.limit,
+    // Only an explicit false changes the engine's default full scan.
+    problems: filter.problems === false ? false : undefined,
   };
 }
 
@@ -352,8 +369,9 @@ export async function getIdea(id: string): Promise<Idea> {
 export async function createIdea(
   input: IdeaCreateInput,
 ): Promise<IdeaWriteResult> {
+  const body = ideaCreateBody(input);
   const { data, error, response } = await apiClient.POST("/v1/ideas", {
-    body: ideaCreateBody(input),
+    body: { ...body, parse_due: body.parse_due ?? false },
   });
   if (error) {
     throw toApiError(response, error);
@@ -438,6 +456,70 @@ export async function restoreIdea(id: string): Promise<Idea> {
   return parseIdea(data.idea);
 }
 
+/** `GET /v1/ideas/review` row set mapped to camelCase. */
+export function parseIdeaReview(value: unknown): IdeaReview {
+  const review = asObject(value, "idea review");
+  const ideas = (key: string) =>
+    asArray(review[key], `idea review.${key}`, (item, where) =>
+      parseIdea(item, where),
+    );
+  return {
+    staleDays: asNumber(review.stale_days, "idea review.stale_days"),
+    overdue: ideas("overdue"),
+    stale: ideas("stale"),
+    undated: ideas("undated"),
+    oldSomeday: ideas("old_someday"),
+    problems: asArray(
+      review.problems === undefined || review.problems === null
+        ? []
+        : review.problems,
+      "idea review.problems",
+      parseIdeaProblem,
+    ),
+  };
+}
+
+export async function ideaReview(
+  request: IdeaReviewRequest = {},
+): Promise<IdeaReview> {
+  const { data, error, response } = await apiClient.GET("/v1/ideas/review", {
+    params: {
+      query: { project: request.projectId, stale_days: request.staleDays },
+    },
+  });
+  if (error) {
+    throw toApiError(response, error);
+  }
+  if (!data) {
+    throw new Error("local API returned an empty idea review");
+  }
+  return parseIdeaReview(data);
+}
+
+export async function snoozeIdea(
+  id: string,
+  until: string,
+  expectedUpdatedAt?: string,
+): Promise<Idea> {
+  const { data, error, response } = await apiClient.POST(
+    "/v1/ideas/{id}/snooze",
+    {
+      params: { path: { id } },
+      body: {
+        until,
+        ...(expectedUpdatedAt ? { expected_updated_at: expectedUpdatedAt } : {}),
+      },
+    },
+  );
+  if (error) {
+    throw toApiError(response, error);
+  }
+  if (!data) {
+    throw new Error("local API returned an empty idea response");
+  }
+  return parseIdea(data.idea);
+}
+
 export async function ideaBrief(
   request: IdeaBriefRequest = {},
 ): Promise<IdeaBrief> {
@@ -483,6 +565,8 @@ export const ideasApi: IdeasApi = {
   drop: async (id) => (await updateIdea(id, { status: "dropped" })).idea,
   trash: trashIdea,
   restore: restoreIdea,
+  snooze: snoozeIdea,
+  review: ideaReview,
   brief: ideaBrief,
   ical: ideaIcal,
 };
