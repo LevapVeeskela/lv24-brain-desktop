@@ -4,9 +4,9 @@
 //! `api_request` route guard key on, so they live in one place. Events meant
 //! for the main shell go through [`emit_main`] instead of a broadcast `emit`.
 //!
-//! Note: Tauri delivers a targeted event to every JS listener registered with
-//! the `Any` target as well, so `emit_to` is routing, not an isolation
-//! boundary. Secondary windows must not depend on main-only events.
+//! Secondary windows must not receive events; deliver context via commands.
+//! Tauri also hands a targeted event to any JS listener with the `Any` target,
+//! so the notes and capture capabilities grant no `core:event` permission.
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
@@ -14,6 +14,11 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 pub const MAIN_WINDOW: &str = "main";
 pub const NOTES_WINDOW: &str = "notes";
 pub const CAPTURE_WINDOW: &str = "capture";
+
+/// Whether an IPC caller is the main shell window.
+pub fn is_main_window(label: &str) -> bool {
+    label == MAIN_WINDOW
+}
 
 /// The main shell window, if it exists.
 pub fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
@@ -25,5 +30,79 @@ pub fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
 pub fn emit_main<R: Runtime, S: Serialize + Clone>(app: &AppHandle<R>, event: &str, payload: S) {
     if let Err(err) = app.emit_to(MAIN_WINDOW, event, payload) {
         log::debug!("cannot emit {event} to the main window: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn permissions(raw: &str) -> Vec<String> {
+        let value: serde_json::Value = serde_json::from_str(raw).expect("capability JSON");
+        value["permissions"]
+            .as_array()
+            .expect("permissions array")
+            .iter()
+            .map(|entry| entry.as_str().expect("string permission").to_string())
+            .collect()
+    }
+
+    fn windows(raw: &str) -> Vec<String> {
+        let value: serde_json::Value = serde_json::from_str(raw).expect("capability JSON");
+        value["windows"]
+            .as_array()
+            .expect("windows array")
+            .iter()
+            .map(|entry| entry.as_str().expect("string label").to_string())
+            .collect()
+    }
+
+    const NOTES: &str = include_str!("../capabilities/notes.json");
+    const CAPTURE: &str = include_str!("../capabilities/capture.json");
+
+    #[test]
+    fn secondary_windows_have_no_event_permissions() {
+        for (name, raw) in [("notes", NOTES), ("capture", CAPTURE)] {
+            for permission in permissions(raw) {
+                assert!(
+                    !permission.starts_with("core:event") && permission != "core:default",
+                    "{name} grants {permission}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn secondary_windows_get_only_their_own_commands() {
+        assert_eq!(windows(NOTES), vec![NOTES_WINDOW]);
+        assert_eq!(windows(CAPTURE), vec![CAPTURE_WINDOW]);
+        assert_eq!(
+            permissions(NOTES),
+            vec![
+                "core:window:default",
+                "allow-api-request",
+                "allow-ui-ready",
+                "allow-notes-window-open",
+                "allow-notes-window-set-always-on-top",
+                "allow-notes-window-hide",
+            ]
+        );
+        assert_eq!(
+            permissions(CAPTURE),
+            vec![
+                "core:window:default",
+                "allow-api-request",
+                "allow-ui-ready",
+                "allow-capture-window-hide",
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_main_label_is_the_main_window() {
+        assert!(is_main_window("main"));
+        for label in ["notes", "capture", "", "Main", "main "] {
+            assert!(!is_main_window(label), "{label:?}");
+        }
     }
 }

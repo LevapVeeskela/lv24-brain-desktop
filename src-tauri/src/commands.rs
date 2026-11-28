@@ -79,9 +79,13 @@ pub fn shell_status(app: AppHandle) -> Result<ShellStatus, String> {
 
 /// First IPC handshake from the webview. If this never reaches Rust, the
 /// watchdog restarts the process once; a reachable UI cancels the marker.
+/// Only the main window counts: a secondary window cannot mark the shared
+/// watchdog healthy.
 #[tauri::command]
-pub fn ui_ready(watchdog: tauri::State<'_, Arc<UiWatchdog>>) {
-    watchdog.mark_ready();
+pub fn ui_ready(window: tauri::WebviewWindow, watchdog: tauri::State<'_, Arc<UiWatchdog>>) {
+    if crate::windows::is_main_window(window.label()) {
+        watchdog.mark_ready();
+    }
 }
 
 /// Host name shown in the app bar. It must match the engine's machine id
