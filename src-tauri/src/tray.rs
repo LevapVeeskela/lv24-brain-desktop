@@ -20,6 +20,11 @@ pub fn create(app: &AppHandle, supervisor: Arc<Supervisor>) -> tauri::Result<()>
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_main_window(app),
             "new-idea" => crate::reminders::open_new_idea(app),
+            "notes" => {
+                if let Err(err) = crate::notes_window::open(app, None) {
+                    log::warn!("cannot open the notes window: {err}");
+                }
+            }
             "today" => crate::reminders::open_ideas(app, None),
             "restart" => {
                 crate::lifecycle::record(app, crate::lifecycle::Event::TrayQuit, None);
@@ -138,6 +143,7 @@ fn build_menu(
         None::<&str>,
     )?;
     let new_idea = MenuItem::with_id(app, "new-idea", "New idea", true, None::<&str>)?;
+    let notes = MenuItem::with_id(app, "notes", "Notes", true, None::<&str>)?;
     let reminder_separator = PredefinedMenuItem::separator(app)?;
     let sync = MenuItem::with_id(app, "sync", "Sync all", true, None::<&str>)?;
     let pause_id = if status.phase == EnginePhase::Paused {
@@ -161,6 +167,7 @@ fn build_menu(
             &status_item,
             &today,
             &new_idea,
+            &notes,
             &reminder_separator,
             &sync,
             &pause,

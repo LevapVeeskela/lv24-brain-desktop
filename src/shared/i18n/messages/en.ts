@@ -882,6 +882,10 @@ export const en = {
   "ideas.calendar.quickDateClear": "Clear date",
   "ideas.export.ics": "Export .ics",
   "ideas.export.failed": "Could not export the calendar.",
+  "notesWindow.controls": "Window controls",
+  "notesWindow.pin": "Keep on top",
+  "notesWindow.hide": "Hide",
+  "notesWindow.placeholder": "Notes",
 } as const;
 
 export type MessageKey = keyof typeof en;

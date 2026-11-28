@@ -20,6 +20,26 @@ pub fn is_main_window(label: &str) -> bool {
     label == MAIN_WINDOW
 }
 
+/// What a `CloseRequested` on a window does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseAction {
+    /// Keep the window (and the tray app) alive; only hide it.
+    Hide,
+    /// Let the close through: the app is quitting.
+    Close,
+}
+
+/// Every window hides on close while the app runs (the tray owns the app
+/// lifetime); during Quit the close is let through so the app can exit.
+pub fn close_action(label: &str, quitting: bool) -> CloseAction {
+    let _ = label;
+    if quitting {
+        CloseAction::Close
+    } else {
+        CloseAction::Hide
+    }
+}
+
 /// The main shell window, if it exists.
 pub fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     app.get_webview_window(MAIN_WINDOW)
@@ -85,6 +105,7 @@ mod tests {
                 "allow-notes-window-open",
                 "allow-notes-window-set-always-on-top",
                 "allow-notes-window-hide",
+                "allow-notes-window-take-context",
             ]
         );
         assert_eq!(

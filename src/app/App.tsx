@@ -8,6 +8,8 @@ import {
 import { Button } from "@/shared/ui/Button";
 import { Notice } from "@/shared/ui/Notice";
 import { FeedbackProvider } from "@/shared/ui/Feedback";
+import { NOTES_WINDOW_LABEL, currentWindowLabel } from "@/shared/api/window";
+import { NotesApp } from "./notes/NotesApp";
 import {
   RootStoreProvider,
   useRootStore,
@@ -94,7 +96,18 @@ const AppShell = observer(function AppShell() {
   );
 });
 
-export function App() {
+/**
+ * The window label is read before any store exists: the notes window renders
+ * its own light shell and never constructs the RootStore.
+ */
+export function App({
+  windowLabel = currentWindowLabel(),
+}: {
+  windowLabel?: string;
+}) {
+  if (windowLabel === NOTES_WINDOW_LABEL) {
+    return <NotesApp />;
+  }
   return (
     <RootStoreProvider>
       <AppShell />

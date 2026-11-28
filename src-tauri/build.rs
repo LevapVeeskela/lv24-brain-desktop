@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "notes_window_open",
     "notes_window_set_always_on_top",
     "notes_window_hide",
+    "notes_window_take_context",
     "capture_window_hide",
 ];
 

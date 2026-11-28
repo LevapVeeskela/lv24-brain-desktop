@@ -884,4 +884,8 @@ export const ru: Messages = {
   "ideas.calendar.quickDateClear": "Убрать дату",
   "ideas.export.ics": "Экспорт .ics",
   "ideas.export.failed": "Не удалось экспортировать календарь.",
+  "notesWindow.controls": "Управление окном",
+  "notesWindow.pin": "Поверх окон",
+  "notesWindow.hide": "Скрыть",
+  "notesWindow.placeholder": "Заметки",
 };

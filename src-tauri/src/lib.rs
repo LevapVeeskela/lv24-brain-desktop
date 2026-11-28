@@ -6,6 +6,7 @@ mod engine;
 mod error;
 mod jsonfile;
 mod lifecycle;
+mod notes_window;
 mod reminders;
 mod settings;
 mod tray;
@@ -63,6 +64,10 @@ pub fn run() {
             reminders::reminders_dismiss_digest,
             reminders::ideas_test_notification,
             deep_link::deep_link_take,
+            notes_window::notes_window_open,
+            notes_window::notes_window_take_context,
+            notes_window::notes_window_set_always_on_top,
+            notes_window::notes_window_hide,
         ])
         .setup(|app| {
             let paths = engine::paths::AppPaths::resolve(app.handle())?;
@@ -84,6 +89,9 @@ pub fn run() {
             app.manage(supervisor.clone());
             app.manage(api::RunLogState::default());
             app.manage(deep_link::DeepLinkState::default());
+            app.manage(notes_window::NotesWindowState::default());
+            // The notes window reads and writes its geometry and pin here.
+            app.manage(settings.clone());
             // Register the click handler before the first tick can show a toast.
             reminders::register_notification_actions(app.handle());
             app.manage(reminders::ReminderEngine::start(
@@ -111,16 +119,28 @@ pub fn run() {
             });
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 let app = window.app_handle();
-                lifecycle::record(app, lifecycle::Event::CloseRequested, None);
-                let supervisor = commands::supervisor(app);
-                if !supervisor.is_quitting() {
+                let is_notes = window.label() == windows::NOTES_WINDOW;
+                if !is_notes {
+                    lifecycle::record(app, lifecycle::Event::CloseRequested, None);
+                }
+                let quitting = commands::supervisor(app).is_quitting();
+                if windows::close_action(window.label(), quitting) == windows::CloseAction::Hide {
                     api.prevent_close();
+                    if is_notes {
+                        notes_window::flush_geometry(app);
+                    }
                     let _ = window.hide();
                 }
             }
+            WindowEvent::Moved(_) | WindowEvent::Resized(_)
+                if window.label() == windows::NOTES_WINDOW =>
+            {
+                notes_window::track_geometry(window);
+            }
+            _ => {}
         });
 
     let app = builder

@@ -3300,3 +3300,48 @@ body.has-idea-drawer .feedback-channel {
     color: CanvasText;
   }
 }
+
+/* Notes window shell (label `notes`, 420×520, min 320×360). */
+.notes-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.notes-shell-header {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.notes-window-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.notes-window-controls .btn[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.notes-shell-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4);
+}
+
+.notes-shell-placeholder {
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--text-muted);
+}
+
+@media (forced-colors: active) {
+  .notes-window-controls .btn[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "notes",
-  "description": "Notes window: memos through api_request (route guard: /v1/memos*, GET /v1/ideas/{id}, GET /v1/projects) and its window commands only",
+  "description": "Notes window: memos through api_request (route guard: /v1/memos*, GET /v1/ideas/{id}, GET /v1/projects) its window commands and the take-once context pull only",
   "windows": [
     "notes"
   ],
@@ -11,6 +11,7 @@
     "allow-ui-ready",
     "allow-notes-window-open",
     "allow-notes-window-set-always-on-top",
-    "allow-notes-window-hide"
+    "allow-notes-window-hide",
+    "allow-notes-window-take-context"
   ]
 }

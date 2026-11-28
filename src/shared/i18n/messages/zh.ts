@@ -884,4 +884,8 @@ export const zh: Messages = {
   "ideas.calendar.quickDateClear": "清除日期",
   "ideas.export.ics": "导出 .ics",
   "ideas.export.failed": "无法导出日历。",
+  "notesWindow.controls": "窗口控制",
+  "notesWindow.pin": "置顶",
+  "notesWindow.hide": "隐藏",
+  "notesWindow.placeholder": "笔记",
 };

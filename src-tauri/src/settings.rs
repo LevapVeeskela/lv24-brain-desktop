@@ -118,6 +118,18 @@ fn nearest_lead(value: u32) -> u32 {
         .unwrap_or(10)
 }
 
+/// Last notes-window placement in physical pixels: outer position and inner
+/// size, exactly as `WindowEvent::Moved` / `Resized` report them. Restoring
+/// clamps it to a connected monitor first (see `notes_window::clamp_geometry`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NotesGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -128,6 +140,10 @@ pub struct Settings {
     /// Reminder fields stay flat in the JSON so older files keep loading.
     #[serde(flatten)]
     pub reminders: ReminderSettings,
+    /// Notes window placement; `None` opens it centered at the default size.
+    pub notes_geometry: Option<NotesGeometry>,
+    /// The notes window header pin.
+    pub notes_always_on_top: bool,
 }
 
 /// Cheap to clone: every clone shares the same file path and mutex, so the
@@ -201,6 +217,24 @@ impl SettingsStore {
         settings.reminders = next.clone();
         self.persist(&settings)?;
         Ok(next)
+    }
+
+    pub fn set_notes_geometry(&self, geometry: NotesGeometry) -> AppResult<()> {
+        let mut settings = self.settings.lock().unwrap();
+        if settings.notes_geometry == Some(geometry) {
+            return Ok(());
+        }
+        settings.notes_geometry = Some(geometry);
+        self.persist(&settings)
+    }
+
+    pub fn set_notes_always_on_top(&self, on: bool) -> AppResult<()> {
+        let mut settings = self.settings.lock().unwrap();
+        if settings.notes_always_on_top == on {
+            return Ok(());
+        }
+        settings.notes_always_on_top = on;
+        self.persist(&settings)
     }
 
     fn persist(&self, settings: &Settings) -> AppResult<()> {
@@ -349,6 +383,43 @@ mod tests {
             ..ReminderSettings::default()
         };
         assert!(!off.is_quiet(22 * 60));
+    }
+
+    #[test]
+    fn notes_geometry_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let store = SettingsStore::load(path.clone()).unwrap();
+        assert_eq!(store.get().notes_geometry, None);
+        assert!(!store.get().notes_always_on_top);
+
+        let geometry = NotesGeometry {
+            x: -1280,
+            y: 40,
+            width: 630,
+            height: 780,
+        };
+        store.set_notes_geometry(geometry).unwrap();
+        store.set_notes_always_on_top(true).unwrap();
+        store.set_paused(true).unwrap();
+
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("\"notesGeometry\""), "{raw}");
+        assert!(raw.contains("\"notesAlwaysOnTop\": true"), "{raw}");
+        let reloaded = SettingsStore::load(path).unwrap().get();
+        assert_eq!(reloaded.notes_geometry, Some(geometry));
+        assert!(reloaded.notes_always_on_top);
+        assert!(reloaded.paused);
+    }
+
+    #[test]
+    fn old_settings_files_load_without_notes_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, r#"{"paused":false,"remindersEnabled":true}"#).unwrap();
+        let settings = SettingsStore::load(path).unwrap().get();
+        assert_eq!(settings.notes_geometry, None);
+        assert!(!settings.notes_always_on_top);
     }
 
     #[test]
