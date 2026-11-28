@@ -1,0 +1,288 @@
+/* Notes widget (K1). Tokens only; the window is 420×520 by default, min 320×360. */
+
+.notes-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  flex: 1 0 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.notes-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.notes-context {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.notes-filters,
+.notes-toolbar-row,
+.notes-editor-actions,
+.notes-editor-footer,
+.notes-conflict-actions,
+.notes-item-meta,
+.notes-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.notes-filters .btn[aria-pressed="true"],
+.notes-editor-actions .btn[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.notes-search {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+/* The header select replaces the side list only in narrow windows. */
+.notes-list-select {
+  display: none;
+}
+
+.notes-layout {
+  display: grid;
+  grid-template-columns: minmax(10rem, 38%) minmax(0, 1fr);
+  gap: var(--space-3);
+  flex: 1;
+  min-height: 0;
+}
+
+.notes-list-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.notes-item:hover {
+  background: var(--bg-soft);
+}
+
+.notes-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.notes-item[aria-selected="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-subtle);
+}
+
+.notes-item-title {
+  font-size: var(--text-md);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.notes-item-meta,
+.notes-meta,
+.notes-limit,
+.notes-shortcuts {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.notes-empty {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.notes-editor-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+}
+
+.notes-editor-pane .notes-textarea,
+.notes-editor-pane .notes-preview {
+  flex: 1;
+  min-height: 10rem;
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.notes-editor-pane .notes-preview {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--inset);
+  font-family: inherit;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.notes-preview:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.notes-textarea[readonly],
+.notes-title-input[readonly] {
+  color: var(--text-muted);
+  background: var(--inset);
+}
+
+.notes-status {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.notes-status-saved {
+  color: var(--accent);
+}
+
+.notes-status-dirty,
+.notes-status-saving {
+  color: var(--info);
+}
+
+.notes-status-conflict,
+.notes-status-error {
+  color: var(--danger);
+}
+
+.notes-limit {
+  color: var(--warning);
+}
+
+.notes-shortcuts {
+  margin: 0;
+}
+
+.notes-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-md);
+  background: var(--warning-subtle);
+}
+
+.notes-conflict-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.notes-conflict-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-2);
+}
+
+.notes-conflict-side {
+  min-width: 0;
+}
+
+.notes-conflict-heading {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.notes-conflict-text {
+  max-height: 8rem;
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--inset);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 559px) {
+  .notes-shell-body {
+    padding: var(--space-2);
+  }
+
+  .notes-list-select {
+    display: block;
+  }
+
+  .notes-list-select .input {
+    width: 100%;
+  }
+
+  .notes-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Problem and error notices stay; only the list itself collapses. */
+  .notes-list-pane {
+    overflow: visible;
+  }
+
+  .notes-list,
+  .notes-empty {
+    display: none;
+  }
+
+  .notes-list-pane:not(:has(.notice, .loading-state)) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-item {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .notes-item[aria-selected="true"],
+  .notes-filters .btn[aria-pressed="true"],
+  .notes-editor-actions .btn[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+
+  .notes-conflict {
+    border-color: CanvasText;
+  }
+}

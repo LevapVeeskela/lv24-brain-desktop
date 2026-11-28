@@ -1,0 +1,96 @@
+import { runInAction } from "mobx";
+import { describe, expect, it } from "vitest";
+import { renderPage } from "@/test/render";
+import { createFakeMemosSource, memoFixture } from "../api/fakeMemos";
+import { NotesStore } from "../model/NotesStore";
+import { NotesPage } from "./NotesPage";
+
+const windowApi = { hide: async () => undefined };
+
+function storeWith(setup?: (store: NotesStore) => void): NotesStore {
+  const store = new NotesStore({ source: createFakeMemosSource() });
+  const memo = memoFixture({ effectiveTitle: "Pricing thoughts", author: "agent", source: "mcp", pinned: true });
+  runInAction(() => {
+    store.items = [memo];
+    store.loaded = true;
+    store.selectedId = memo.id;
+    store.selected = memo;
+    store.draft = { title: "", body: memo.body };
+    setup?.(store);
+  });
+  return store;
+}
+
+describe("NotesPage", () => {
+  it.each([
+    ["en", "All", "Pinned", "Trash", "New note", "Agent", "Saved"],
+    ["ru", "Все", "Закреплённые", "Корзина", "Новая заметка", "Агент", "Сохранено"],
+    ["zh", "全部", "已置顶", "回收站", "新建笔记", "代理", "已保存"],
+  ] as const)("renders the %s labels, roles and test ids", (locale, all, pinned, trash, create, agent, saved) => {
+    const store = storeWith((s) => {
+      s.saveState = "saved";
+    });
+    const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, locale);
+    expect(html).toContain('data-testid="notes-page-root"');
+    expect(html).toContain('data-testid="notes-list"');
+    expect(html).toContain('role="listbox"');
+    expect(html).toContain('role="option"');
+    expect(html).toContain('aria-selected="true"');
+    expect(html).toMatch(/<textarea[^>]*data-testid="notes-editor"/);
+    expect(html).toContain('data-testid="notes-save-status"');
+    expect(html).toContain('data-testid="notes-list-select"');
+    expect(html).toContain(`>${all}<`);
+    expect(html).toContain(`>${pinned}<`);
+    expect(html).toContain(`>${trash}<`);
+    expect(html).toContain(`>${create}<`);
+    expect(html).toContain(`>${agent}<`);
+    expect(html).toContain(`>${saved}<`);
+    expect(html).toContain("Pricing thoughts");
+  });
+
+  it("shows Keep mine / Take theirs on a conflict", () => {
+    const store = storeWith((s) => {
+      s.saveState = "conflict";
+      s.conflict = { theirs: memoFixture({ body: "their text" }), currentRevision: "2026-11-28T09:30:00.000Z" };
+    });
+    const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, "en");
+    expect(html).toContain('data-testid="notes-conflict"');
+    expect(html).toContain(">Keep mine<");
+    expect(html).toContain(">Take theirs<");
+    expect(html).toContain("their text");
+  });
+
+  it("marks a problem file read-only with a git hint", () => {
+    const store = storeWith((s) => {
+      s.problem = { path: "projects/personal/memos/x.md", reason: "conflict markers" };
+      s.saveState = "error";
+    });
+    const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, "en");
+    expect(html).toContain('data-testid="notes-problem"');
+    expect(html).toMatch(/<textarea[^>]*readOnly=""|<textarea[^>]*readonly=""/);
+    expect(html).toContain("git");
+  });
+
+  it("renders the personal-project confirm", () => {
+    const store = storeWith((s) => {
+      s.personalConfirm = true;
+    });
+    const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, "en");
+    expect(html).toContain("Create personal project?");
+  });
+
+  it("previews Markdown as text only", () => {
+    const store = storeWith((s) => {
+      s.preview = true;
+      s.draft = { title: "", body: "# Head\n\n<script>alert(1)</script>" };
+    });
+    const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, "en");
+    expect(html).toContain('data-testid="notes-preview"');
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("has no inline styles", () => {
+    expect(renderPage(<NotesPage store={storeWith()} windowApi={windowApi} />)).not.toContain("style=");
+  });
+});

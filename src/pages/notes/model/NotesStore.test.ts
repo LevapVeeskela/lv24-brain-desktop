@@ -1,0 +1,327 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MEMO_BODY_MAX_BYTES,
+  MemoConflictError,
+  MemoProblemError,
+  type Memo,
+  type MemosSource,
+} from "@/entities/memo";
+import { createFakeMemosSource, memoFixture } from "../api/fakeMemos";
+import { NOTES_AUTOSAVE_MS, NotesStore } from "./NotesStore";
+
+const now = () => new Date("2026-11-28T10:00:00.000Z");
+
+function spySource(source: MemosSource) {
+  return {
+    list: vi.fn(source.list),
+    get: vi.fn(source.get),
+    create: vi.fn(source.create),
+    update: vi.fn(source.update),
+    trash: vi.fn(source.trash),
+    restore: vi.fn(source.restore),
+  };
+}
+
+async function selected(memos: Memo[] = [memoFixture()]) {
+  const fake = createFakeMemosSource({ now, memos });
+  const source = spySource(fake);
+  const store = new NotesStore({ source });
+  await store.load();
+  await store.select(memos[0].id);
+  return { fake, source, store };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("NotesStore autosave", () => {
+  it("debounces: three edits within 500 ms send one PATCH with the last text", async () => {
+    const { source, store } = await selected();
+    store.editBody("a");
+    await vi.advanceTimersByTimeAsync(250);
+    store.editBody("ab");
+    await vi.advanceTimersByTimeAsync(250);
+    store.editBody("abc");
+    expect(source.update).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(NOTES_AUTOSAVE_MS);
+    await store.settled();
+    expect(source.update).toHaveBeenCalledTimes(1);
+    expect(source.update.mock.calls[0][1]).toMatchObject({
+      body: "abc",
+      expectedUpdatedAt: "2026-11-28T09:00:00.000Z",
+    });
+    expect(store.saveState).toBe("saved");
+    expect(store.dirty).toBe(false);
+  });
+
+  it("serializes saves and uses the latest updatedAt for each PATCH", async () => {
+    const { source, store } = await selected();
+    store.editBody("one");
+    const first = store.saveNow();
+    store.editBody("two");
+    const second = store.saveNow();
+    await Promise.all([first, second]);
+    expect(source.update).toHaveBeenCalledTimes(2);
+    const firstRevision = source.update.mock.calls[0][1].expectedUpdatedAt;
+    const secondRevision = source.update.mock.calls[1][1].expectedUpdatedAt;
+    expect(secondRevision).not.toBe(firstRevision);
+    expect(secondRevision).toBe((await source.update.mock.results[0].value as Memo).updatedAt);
+    expect(store.draft.body).toBe("two");
+  });
+
+  it("never sends a PATCH without expected_updated_at: a memo without updatedAt blocks saving", async () => {
+    const memo = memoFixture({ updatedAt: undefined });
+    const { source, store } = await selected([memo]);
+    expect(store.saveState).toBe("error");
+    expect(store.errorKind).toBe("missingRevision");
+    expect(store.editable).toBe(false);
+    store.editBody("changed");
+    await store.saveNow();
+    expect(source.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body beyond 64 KiB on the client", async () => {
+    const { source, store } = await selected();
+    store.editBody("x".repeat(MEMO_BODY_MAX_BYTES + 1));
+    expect(store.limitHit).toBe(true);
+    expect(store.draft.body).not.toHaveLength(MEMO_BODY_MAX_BYTES + 1);
+    await store.saveNow();
+    expect(source.update).not.toHaveBeenCalled();
+    store.editBody("x".repeat(MEMO_BODY_MAX_BYTES - 10));
+    expect(store.limitHit).toBe(false);
+    expect(store.nearLimit).toBe(true);
+  });
+
+  it("caps the title at 200 characters", async () => {
+    const { store } = await selected();
+    store.editTitle("t".repeat(250));
+    expect(store.draft.title).toHaveLength(200);
+  });
+});
+
+describe("NotesStore conflict", () => {
+  it("keeps the local text and enters the conflict state", async () => {
+    const { fake, store } = await selected();
+    fake.touch(store.selectedId!, "theirs");
+    store.editBody("mine");
+    await store.saveNow();
+    expect(store.saveState).toBe("conflict");
+    expect(store.draft.body).toBe("mine");
+    expect(store.conflict?.theirs?.body).toBe("theirs");
+  });
+
+  it("Keep mine re-PATCHes with currentRevision", async () => {
+    const { fake, source, store } = await selected();
+    const theirs = fake.touch(store.selectedId!, "theirs");
+    store.editBody("mine");
+    await store.saveNow();
+    await store.keepMine();
+    expect(source.update).toHaveBeenCalledTimes(2);
+    expect(source.update.mock.calls[1][1]).toMatchObject({
+      body: "mine",
+      expectedUpdatedAt: theirs.updatedAt,
+    });
+    expect(store.saveState).toBe("saved");
+    expect(store.conflict).toBeNull();
+    expect((await fake.get(store.selectedId!)).body).toBe("mine");
+  });
+
+  it("Take theirs replaces the draft with the stored memo", async () => {
+    const { fake, source, store } = await selected();
+    fake.touch(store.selectedId!, "theirs");
+    store.editBody("mine");
+    await store.saveNow();
+    store.takeTheirs();
+    expect(store.draft.body).toBe("theirs");
+    expect(store.conflict).toBeNull();
+    expect(store.dirty).toBe(false);
+    store.editBody("theirs plus");
+    await store.saveNow();
+    expect(source.update).toHaveBeenCalledTimes(2);
+    expect(store.saveState).toBe("saved");
+  });
+
+  it("refetches the stored memo when the conflict carries no current memo", async () => {
+    const { fake, source, store } = await selected();
+    const theirs = fake.touch(store.selectedId!, "theirs");
+    source.update.mockRejectedValueOnce(new MemoConflictError("stale", theirs.updatedAt));
+    store.editBody("mine");
+    await store.saveNow();
+    expect(source.get).toHaveBeenCalledWith(store.selectedId);
+    expect(store.conflict?.theirs?.body).toBe("theirs");
+    expect(store.draft.body).toBe("mine");
+  });
+
+  it("does not autosave while the conflict is open", async () => {
+    const { fake, source, store } = await selected();
+    fake.touch(store.selectedId!, "theirs");
+    store.editBody("mine");
+    await store.saveNow();
+    store.editBody("mine 2");
+    await vi.advanceTimersByTimeAsync(NOTES_AUTOSAVE_MS * 2);
+    expect(source.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("NotesStore problem files", () => {
+  it("shows a problem file as not editable and never retries", async () => {
+    const { source, store } = await selected();
+    source.update.mockRejectedValue(
+      new MemoProblemError("unreadable", { path: "projects/personal/memos/x.md", reason: "conflict markers" }),
+    );
+    store.editBody("mine");
+    await store.saveNow();
+    expect(store.problem?.reason).toBe("conflict markers");
+    expect(store.editable).toBe(false);
+    expect(store.saveState).toBe("error");
+    store.editBody("again");
+    await vi.advanceTimersByTimeAsync(NOTES_AUTOSAVE_MS * 2);
+    await store.saveNow();
+    expect(source.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("a problem on open makes the editor read-only", async () => {
+    const fake = createFakeMemosSource({ now, memos: [memoFixture()] });
+    const source = spySource(fake);
+    source.get.mockRejectedValueOnce(new MemoProblemError("unreadable", { path: "p", reason: "bad frontmatter" }));
+    const store = new NotesStore({ source });
+    await store.select(memoFixture().id);
+    expect(store.problem?.reason).toBe("bad frontmatter");
+    expect(store.editable).toBe(false);
+  });
+});
+
+describe("NotesStore create", () => {
+  it("creates a note in the current idea context", async () => {
+    const fake = createFakeMemosSource({ now });
+    const source = spySource(fake);
+    const store = new NotesStore({ source });
+    await store.applyContext("idea:idea-2026-11-28-a");
+    store.editBody("first words");
+    await store.saveNow();
+    expect(source.create).toHaveBeenCalledWith(expect.objectContaining({ body: "first words", ideaId: "idea-2026-11-28-a" }));
+    expect(store.selectedId).toMatch(/^memo-fake-/);
+    store.editBody("first words and more");
+    await store.saveNow();
+    expect(source.create).toHaveBeenCalledTimes(1);
+    expect(source.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before creating the personal project, then retries with createPersonal", async () => {
+    const fake = createFakeMemosSource({ now, projects: [] });
+    const source = spySource(fake);
+    const store = new NotesStore({ source });
+    store.editBody("global thought");
+    await store.saveNow();
+    expect(store.personalConfirm).toBe(true);
+    expect(store.draft.body).toBe("global thought");
+    expect(source.create).toHaveBeenCalledTimes(1);
+    expect(source.create.mock.calls[0][0].createPersonal).toBeUndefined();
+
+    await store.confirmCreatePersonal();
+    expect(source.create).toHaveBeenCalledTimes(2);
+    expect(source.create.mock.calls[1][0]).toMatchObject({ createPersonal: true, body: "global thought" });
+    expect(store.personalConfirm).toBe(false);
+    expect(store.saveState).toBe("saved");
+    expect(store.selectedId).not.toBeNull();
+  });
+
+  it("cancelling the personal confirm keeps the draft unsaved", async () => {
+    const fake = createFakeMemosSource({ now, projects: [] });
+    const source = spySource(fake);
+    const store = new NotesStore({ source });
+    store.editBody("global thought");
+    await store.saveNow();
+    store.cancelCreatePersonal();
+    expect(store.personalConfirm).toBe(false);
+    expect(store.dirty).toBe(true);
+    expect(store.draft.body).toBe("global thought");
+    await vi.advanceTimersByTimeAsync(NOTES_AUTOSAVE_MS * 2);
+    expect(source.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("NotesStore trash and undo", () => {
+  it("trashes the selected note and undo restores it", async () => {
+    const { fake, source, store } = await selected();
+    const id = store.selectedId!;
+    await store.trashSelected();
+    expect(source.trash).toHaveBeenCalledWith(id);
+    expect(store.items.some((memo) => memo.id === id)).toBe(false);
+    expect(store.lastTrashed?.id).toBe(id);
+    expect(fake.snapshot().trashed).toHaveLength(1);
+
+    await store.undoTrash();
+    expect(source.restore).toHaveBeenCalledWith(id);
+    expect(store.lastTrashed).toBeNull();
+    expect(store.selectedId).toBe(id);
+    expect(store.items.some((memo) => memo.id === id)).toBe(true);
+  });
+
+  it("flushes pending text before trashing", async () => {
+    const { fake, source, store } = await selected();
+    store.editBody("last words");
+    await store.trashSelected();
+    expect(source.update).toHaveBeenCalledTimes(1);
+    expect(fake.snapshot().trashed[0].body).toBe("last words");
+  });
+
+  it("pins through update with the current revision", async () => {
+    const { source, store } = await selected();
+    await store.togglePin();
+    expect(source.update.mock.calls[0][1]).toMatchObject({ pinned: true, expectedUpdatedAt: "2026-11-28T09:00:00.000Z" });
+    expect(store.selected?.pinned).toBe(true);
+  });
+});
+
+describe("NotesStore context and filters", () => {
+  it("maps each context string and stays idempotent on replay", async () => {
+    const fake = createFakeMemosSource({ now, memos: [memoFixture()] });
+    const source = spySource(fake);
+    const ideas = { get: vi.fn(async () => ({ title: "Ship notes", projectId: "lv24-brain" })) };
+    const store = new NotesStore({ source, ideas });
+
+    await store.applyContext("idea:idea-1");
+    expect(store.context).toEqual({ kind: "idea", id: "idea-1" });
+    expect(store.filter).toBe("context");
+    expect(store.contextTitle).toBe("Ship notes");
+    expect(store.projectId).toBe("lv24-brain");
+    expect(source.list).toHaveBeenLastCalledWith(expect.objectContaining({ ideaId: "idea-1", status: "active" }));
+    const calls = source.list.mock.calls.length;
+    await store.applyContext("idea:idea-1");
+    expect(source.list.mock.calls.length).toBe(calls);
+
+    await store.applyContext("project:lv24-brain");
+    expect(store.context).toEqual({ kind: "project", id: "lv24-brain" });
+    expect(store.filter).toBe("project");
+    expect(source.list).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: "lv24-brain" }));
+
+    await store.applyContext("record:decision-2026-11-28-x");
+    expect(store.context).toEqual({ kind: "record", id: "decision-2026-11-28-x" });
+    expect(source.list).toHaveBeenLastCalledWith(expect.objectContaining({ recordId: "decision-2026-11-28-x" }));
+
+    await store.applyContext(`memo:${memoFixture().id}`);
+    expect(store.context).toEqual({ kind: "global" });
+    expect(store.filter).toBe("all");
+    expect(store.selectedId).toBe(memoFixture().id);
+    expect(source.create).not.toHaveBeenCalled();
+  });
+
+  it("maps the filters to list queries", async () => {
+    const fake = createFakeMemosSource({ now });
+    const source = spySource(fake);
+    const store = new NotesStore({ source });
+    await store.setFilter("pinned");
+    expect(source.list).toHaveBeenLastCalledWith(expect.objectContaining({ pinned: true, status: "active" }));
+    await store.setFilter("trash");
+    expect(source.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "trashed" }));
+    store.setQuery("pricing");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(source.list).toHaveBeenLastCalledWith(expect.objectContaining({ query: "pricing", status: "trashed" }));
+  });
+});

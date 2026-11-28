@@ -11,6 +11,12 @@ export type MemoStatus = (typeof MEMO_STATUSES)[number];
 
 /** Engine limits: title 200 characters, body 64 KiB. */
 export const MEMO_TITLE_MAX = 200;
+export const MEMO_BODY_MAX_BYTES = 64 * 1024;
+
+/** UTF-8 size of a memo body, the unit of the engine's 64 KiB limit. */
+export function memoBodyBytes(body: string): number {
+  return new TextEncoder().encode(body).length;
+}
 
 export interface MemoLinks {
   /** Anchored idea id; empty when the memo is not anchored to an idea. */

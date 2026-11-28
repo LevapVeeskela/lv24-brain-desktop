@@ -4,6 +4,9 @@
  * Locales: en | ru | zh. Routes include #/ideas and #/ (Ideas today card).
  * States: normal | empty | error | loading. All records are fictional.
  * @tauri-apps/api/mocks intercepts IPC and events; no engine/network is used.
+ * Notes window (1.9 task 19): add `window=notes`, optionally `ctx=idea:<id>` or
+ * `ctx=memo:<id>` and `notes=conflict|personal|problem`, e.g.
+ * /scripts/design-preview.html?window=notes&locale=ru&ctx=idea:idea-fixture-long-title-01jcs0000000000000000000
  */
 import ReactDOM from "react-dom/client";
 import { emit } from "@tauri-apps/api/event";
@@ -13,6 +16,9 @@ import type { ShellStatus } from "../src/entities/engine/model/types";
 import type { ProviderDescriptor } from "../src/entities/provider/model/types";
 import type { Idea, IdeaFilter, IdeaStatus } from "../src/entities/ideas";
 import { createFakeIdeasSource, FAKE_IDEA_PROBLEMS, fakeIdeas } from "../src/pages/ideas/api/fakeIdeas";
+import { MemoConflictError, type Memo, type MemoFilter, type MemoStatus } from "../src/entities/memo";
+import { LocalApiError } from "../src/shared/api/client";
+import { createFakeMemosSource, memoFixture } from "../src/pages/notes/api/fakeMemos";
 import { App } from "../src/app/App";
 import "../src/app/styles/global.css";
 
@@ -23,6 +29,10 @@ if (!import.meta.env.DEV || !["localhost", "127.0.0.1", "[::1]"].includes(locati
 const query = new URLSearchParams(location.search);
 const requestedLocale = query.get("locale");
 const locale = requestedLocale === "ru" || requestedLocale === "zh" ? requestedLocale : "en";
+const windowLabel = query.get("window") === "notes" ? "notes" : "main";
+const notesScenario = query.get("notes");
+let pendingNotesContext: string | null = query.get("ctx");
+let notesOnTop = false;
 const requestedState = query.get("state");
 const state = requestedState === "empty" || requestedState === "error" || requestedState === "loading"
   ? requestedState
@@ -293,6 +303,97 @@ async function ideasApi(method: string, path: string, search: URLSearchParams, r
   return null;
 }
 
+// Notes (1.9 task 19): fictional memos, two anchored to the long-title idea.
+const NOTES_IDEA = "idea-fixture-long-title-01jcs0000000000000000000";
+const memoAt = (minutesAgo: number) => new Date(ideasNow.getTime() - minutesAgo * 60_000).toISOString();
+const notesText = locale === "zh"
+  ? { pricing: "定价思路", pricingBody: "# 定价思路\n\n- 个人版免费\n- 团队版按席位\n\n```\n价格 = 席位 × 5\n```", release: "1.9 发布清单", releaseBody: "检查窗口缩放，然后更新文档站点。", reading: "阅读清单", readingBody: "关于本地优先软件的文章。", theirs: "另一个代理在此期间修改了这条笔记。" }
+  : locale === "ru"
+    ? { pricing: "Мысли о ценах", pricingBody: "# Мысли о ценах\n\n- Личный тариф бесплатно\n- Командный по местам\n\n```\nцена = места × 5\n```", release: "Чек-лист релиза 1.9", releaseBody: "Проверить масштаб окна, затем обновить сайт документации.", reading: "Что почитать", readingBody: "Статьи о local-first приложениях.", theirs: "Другой агент тем временем изменил эту заметку." }
+    : { pricing: "Pricing thoughts", pricingBody: "# Pricing thoughts\n\n- Personal tier free\n- Team tier per seat\n\n```\nprice = seats × 5\n```", release: "Release checklist for 1.9", releaseBody: "Check the window zoom, then update the docs site.", reading: "Reading list", readingBody: "Articles about local-first software.", theirs: "Another agent changed this note in the meantime." };
+const seedMemos: Memo[] = state === "empty" ? [] : [
+  memoFixture({ id: "memo-fixture-pricing-01jcs0000000000000000000", projectId: "lv24-brain-desktop", effectiveTitle: notesText.pricing, body: notesText.pricingBody, pinned: true, links: { ideaId: NOTES_IDEA, recordId: "" }, createdAt: memoAt(600), updatedAt: memoAt(5) }),
+  memoFixture({ id: "memo-fixture-release-01jcs0000000000000000000", projectId: "lv24-brain-desktop", title: notesText.release, effectiveTitle: notesText.release, body: notesText.releaseBody, author: "agent", harness: "opencode", source: "mcp", updatedBy: "agent", links: { ideaId: NOTES_IDEA, recordId: "" }, createdAt: memoAt(900), updatedAt: memoAt(90) }),
+  memoFixture({ id: "memo-fixture-reading-01jcs0000000000000000000", projectId: "personal", effectiveTitle: notesText.reading, body: notesText.readingBody, source: "cli", createdAt: memoAt(4000), updatedAt: memoAt(3000) }),
+];
+const memosSource = createFakeMemosSource({
+  now: () => new Date(),
+  memos: seedMemos,
+  projects: notesScenario === "personal" ? [] : ["personal", "lv24-brain", "lv24-brain-desktop"],
+  problems: notesScenario === "problem" ? [{ path: "projects/personal/memos/memo-2026-11-20-broken.md", reason: "git conflict markers" }] : [],
+});
+let notesConflictArmed = notesScenario === "conflict";
+
+function memoWire(memo: Memo) {
+  return {
+    id: memo.id, project_id: memo.projectId, title: memo.title, effective_title: memo.effectiveTitle,
+    body: memo.body, author: memo.author, harness: memo.harness, source: memo.source,
+    links: { idea: memo.links.ideaId, record: memo.links.recordId }, pinned: memo.pinned,
+    created_at: memo.createdAt, updated_at: memo.updatedAt, updated_by: memo.updatedBy, path: memo.path,
+  };
+}
+
+function memoFailure(cause: unknown) {
+  if (cause instanceof MemoConflictError) {
+    return response({ error: { code: "conflict", message: cause.message, current_revision: cause.currentRevision, memo: cause.current ? memoWire(cause.current) : undefined } }, 409);
+  }
+  if (cause instanceof LocalApiError) return response({ error: { code: cause.code, message: cause.message } }, cause.status);
+  throw cause;
+}
+
+/** Mock of `/v1/memos*` over the in-memory memo source. */
+async function memosApi(method: string, path: string, search: URLSearchParams, rawBody: unknown) {
+  const body = (typeof rawBody === "string" && rawBody ? JSON.parse(rawBody) : {}) as Record<string, unknown>;
+  try {
+    if (path === "/v1/memos" && method === "GET") {
+      const pinned = search.get("pinned");
+      const filter: MemoFilter = {
+        projectId: search.get("project") ?? undefined, ideaId: search.get("idea") ?? undefined,
+        recordId: search.get("record") ?? undefined, query: search.get("q") ?? undefined,
+        status: (search.get("status") as MemoStatus | null) ?? undefined,
+        ...(pinned ? { pinned: pinned === "true" } : {}),
+      };
+      const page = await memosSource.list(filter);
+      return response({ items: page.items.map(memoWire), total: page.total, problems: page.problems });
+    }
+    if (path === "/v1/memos" && method === "POST") {
+      const memo = await memosSource.create({
+        body: String(body.body ?? ""), title: typeof body.title === "string" ? body.title : undefined,
+        projectId: typeof body.project_id === "string" ? body.project_id : undefined,
+        ideaId: typeof body.idea_id === "string" ? body.idea_id : undefined,
+        recordId: typeof body.record_id === "string" ? body.record_id : undefined,
+        createPersonal: body.create_personal === true,
+      });
+      return response({ memo: memoWire(memo) }, 201);
+    }
+    const match = path.match(/^\/v1\/memos\/([^/]+)(\/restore)?$/);
+    if (!match) return null;
+    const id = decodeURIComponent(match[1]);
+    if (match[2]) return response({ memo: memoWire(await memosSource.restore(id)) });
+    if (method === "GET") return response({ memo: memoWire(await memosSource.get(id)) });
+    if (method === "DELETE") {
+      await memosSource.trash(id);
+      return { status: 204, contentType: "application/json", body: "" };
+    }
+    if (method === "PATCH") {
+      if (notesConflictArmed && typeof body.body === "string") {
+        notesConflictArmed = false;
+        memosSource.touch(id, notesText.theirs);
+      }
+      const memo = await memosSource.update(id, {
+        expectedUpdatedAt: String(body.expected_updated_at ?? ""),
+        ...(typeof body.title === "string" ? { title: body.title } : {}),
+        ...(typeof body.body === "string" ? { body: body.body } : {}),
+        ...(typeof body.pinned === "boolean" ? { pinned: body.pinned } : {}),
+      });
+      return response({ memo: memoWire(memo) });
+    }
+  } catch (cause) {
+    return memoFailure(cause);
+  }
+  return null;
+}
+
 const reminderStatus = {
   settings: { remindersEnabled: true, defaultLeadMinutes: 10, quietHoursStart: "22:00", quietHoursEnd: "08:00", hideTitles: false, notifySound: true },
   permission: "granted",
@@ -314,6 +415,10 @@ async function localApi(args: Record<string, unknown>) {
   const url = new URL(String(args.path), "http://fixture.invalid");
   const path = url.pathname;
   const method = String(args.method);
+  if (path.startsWith("/v1/memos")) {
+    const handled = await memosApi(method, path, url.searchParams, args.body);
+    if (handled) return handled;
+  }
   if (path.startsWith("/v1/ideas")) {
     const handled = await ideasApi(method, path, url.searchParams, args.body);
     if (handled) return handled;
@@ -351,7 +456,7 @@ async function localApi(args: Record<string, unknown>) {
 }
 
 let logSequence = 0;
-mockWindows("main");
+mockWindows(windowLabel);
 mockIPC(async (command, payload) => {
   const args = (payload ?? {}) as Record<string, unknown>;
   switch (command) {
@@ -406,6 +511,16 @@ mockIPC(async (command, payload) => {
       reminderStatus.settings = { ...reminderStatus.settings, ...(args.settings as object) };
       return structuredClone(reminderStatus);
     case "reminders_dismiss_digest": return undefined;
+    case "notes_window_take_context": {
+      const context = pendingNotesContext;
+      pendingNotesContext = null;
+      return context;
+    }
+    case "notes_window_hide": return undefined;
+    case "notes_window_set_always_on_top":
+      notesOnTop = Boolean(args.on);
+      return notesOnTop;
+    case "plugin:window|is_always_on_top": return notesOnTop;
     default: throw new Error(`Unimplemented fixture command: ${command}`);
   }
 }, { shouldMockEvents: true });

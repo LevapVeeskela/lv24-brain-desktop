@@ -16,7 +16,7 @@ import {
 } from "@/entities/memory/ui/MemoryBadges";
 import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
 import { useI18n, type MessageKey } from "@/shared/i18n";
-import { formatDateTime } from "@/shared/lib/format";
+import { formatDateTime, formatRelativeTime } from "@/shared/lib/format";
 import { isTypingTarget } from "@/shared/lib/shortcuts";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
@@ -32,29 +32,6 @@ import { nextSelection, sortProposals } from "../model/queue";
 const PROPOSAL_PREVIEW_TOKENS = 600;
 
 type InboxTab = "proposals" | "findings";
-
-function relativeTime(value: string | undefined, locale: string): string {
-  if (!value) {
-    return "—";
-  }
-  const time = Date.parse(value);
-  if (Number.isNaN(time)) {
-    return value;
-  }
-  const seconds = Math.round((time - Date.now()) / 1000);
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-  const absolute = Math.abs(seconds);
-  if (absolute < 60) {
-    return format.format(seconds, "second");
-  }
-  if (absolute < 3600) {
-    return format.format(Math.round(seconds / 60), "minute");
-  }
-  if (absolute < 86400) {
-    return format.format(Math.round(seconds / 3600), "hour");
-  }
-  return format.format(Math.round(seconds / 86400), "day");
-}
 
 function overdueText(seconds: number, locale: string): string {
   const format = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
@@ -763,13 +740,13 @@ export const InboxPage = observer(function InboxPage({
                         </span>
                         <span className="muted small">
                           {proposal.connectionId} ·{" "}
-                          {relativeTime(proposal.createdAt, locale)}
+                          {formatRelativeTime(proposal.createdAt, locale)}
                         </span>
                         {proposal.snoozed && proposal.snoozedUntil ? (
                           <span className="muted small">
                             {t("inbox.snoozed")}{" "}
                             {t("inbox.snoozedRemaining", {
-                              value: relativeTime(proposal.snoozedUntil, locale),
+                              value: formatRelativeTime(proposal.snoozedUntil, locale),
                             })}
                           </span>
                         ) : null}
@@ -809,7 +786,7 @@ export const InboxPage = observer(function InboxPage({
                         {active.snoozedUntil
                           ? ` ${t("inbox.snoozedUntil", {
                               date: new Date(active.snoozedUntil).toLocaleDateString(locale),
-                            })} (${relativeTime(active.snoozedUntil, locale)})`
+                            })} (${formatRelativeTime(active.snoozedUntil, locale)})`
                           : ""}
                       </Badge>
                     ) : null}
@@ -824,7 +801,7 @@ export const InboxPage = observer(function InboxPage({
                     <dt>{t("inbox.connection")}</dt>
                     <dd>{active.connectionId}</dd>
                     <dt>{t("inbox.age")}</dt>
-                    <dd>{relativeTime(active.createdAt, locale)}</dd>
+                    <dd>{formatRelativeTime(active.createdAt, locale)}</dd>
                     <dt>{t("inbox.rule")}</dt>
                     <dd>{active.rule ?? t("common.none")}</dd>
                   </dl>

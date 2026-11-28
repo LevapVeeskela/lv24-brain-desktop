@@ -59,6 +59,7 @@ describe("App window branch", () => {
     spies.label.current = "notes";
     const html = renderToStaticMarkup(<App />);
     expect(html).toContain('data-testid="notes-shell-root"');
+    expect(html).toContain('data-testid="notes-page-root"');
     expect(spies.constructed).toEqual([]);
     expect(spies.EngineStore).not.toHaveBeenCalled();
     expect(spies.SettingsStore).not.toHaveBeenCalled();
