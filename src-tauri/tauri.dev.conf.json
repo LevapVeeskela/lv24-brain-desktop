@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LV24 Brain Dev",
+  "identifier": "by.lv24.brain.desktop.dev",
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "lv24brain-dev"
+        ]
+      }
+    }
+  }
+}

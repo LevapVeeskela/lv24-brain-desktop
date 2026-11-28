@@ -67,6 +67,14 @@ temp `brain.yaml` (clear `LV24_BRAIN_CONFIG`, it takes precedence), then `npm ru
 The toast checks need an installed build (the plugin sets the AppUserModelID only outside
 `target\debug`). Quit the installed app first; do not wildcard-kill processes.
 
+To run a dev build **beside** the installed app instead, use `npm run tauri:dev`. It adds
+`src-tauri/tauri.dev.conf.json`: identifier `by.lv24.brain.desktop.dev` (its own single-instance
+lock, WebView2 profile and config dir), product name `LV24 Brain Dev` and the deep-link scheme
+`lv24brain-dev`, so the dev build never takes over the installed app's `lv24brain://` handler
+(`lv24brain://` links therefore do not reach a dev build). Debug builds also honour
+`LV24_BRAIN_DESKTOP_CONFIG_DIR` (an absolute path): `settings.json`, the lifecycle marker and
+reminder state go there and logs to its `logs` child. Release builds ignore the variable.
+
 1. **Calendar drag (WebView2).** Ideas, Calendar: create two open ideas with due dates in the
    visible month and drag one chip onto another day. Expect the target day to highlight, the due
    to move, and the chip to stay on the new day after a reload.

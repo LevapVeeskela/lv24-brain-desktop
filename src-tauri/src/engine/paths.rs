@@ -14,8 +14,37 @@ pub struct AppPaths {
     pub log_dir: PathBuf,
 }
 
+/// Debug builds only: an absolute directory that replaces the desktop config
+/// and log directories, so a dev build never touches the installed app's
+/// `settings.json`, lifecycle marker or reminder state. Release builds ignore
+/// it (the check is compiled out).
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+pub const DEV_CONFIG_DIR_ENV: &str = "LV24_BRAIN_DESKTOP_CONFIG_DIR";
+
+/// The override from [`DEV_CONFIG_DIR_ENV`]: config in the directory itself,
+/// logs in its `logs` child. Empty or relative values are ignored.
+#[cfg_attr(not(debug_assertions), allow(dead_code))]
+pub fn dev_dirs(raw: Option<&std::ffi::OsStr>) -> Option<(PathBuf, PathBuf)> {
+    let dir = PathBuf::from(raw?);
+    if dir.as_os_str().is_empty() || !dir.is_absolute() {
+        return None;
+    }
+    let logs = dir.join("logs");
+    Some((dir, logs))
+}
+
 impl AppPaths {
     pub fn resolve(app: &AppHandle) -> AppResult<Self> {
+        #[cfg(debug_assertions)]
+        if let Some((config_dir, log_dir)) = dev_dirs(env::var_os(DEV_CONFIG_DIR_ENV).as_deref()) {
+            log::info!("debug build: desktop config dir from {DEV_CONFIG_DIR_ENV}");
+            fs::create_dir_all(&config_dir)?;
+            fs::create_dir_all(&log_dir)?;
+            return Ok(Self {
+                config_dir,
+                log_dir,
+            });
+        }
         let resolver = app.path();
         let config_dir = resolver
             .app_config_dir()
@@ -322,6 +351,17 @@ fn env_nonempty(key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_config_dir_override_needs_an_absolute_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, logs) = dev_dirs(Some(dir.path().as_os_str())).unwrap();
+        assert_eq!(config, dir.path());
+        assert_eq!(logs, dir.path().join("logs"));
+        assert_eq!(dev_dirs(None), None);
+        assert_eq!(dev_dirs(Some(std::ffi::OsStr::new(""))), None);
+        assert_eq!(dev_dirs(Some(std::ffi::OsStr::new("relative/dir"))), None);
+    }
 
     #[test]
     fn parses_relative_data_dir_beside_config() {
