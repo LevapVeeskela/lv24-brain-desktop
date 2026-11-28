@@ -1355,9 +1355,12 @@ impl IdeaWriter for ApiClient {
     }
 }
 
-/// Path and body of a toast snooze. Only the two preset phrases are accepted,
-/// the id must be a record id, and the route passes the same validation and
-/// guard as a main-window `api_request`.
+/// Path and body of a toast snooze. The protection is in the inputs:
+/// `safe_idea_id` limits the id to a short `[A-Za-z0-9_-]` token, only the
+/// two preset `until` phrases are accepted, and `validate_path` rejects
+/// traversal and encoding tricks. `authorize(MAIN_WINDOW, ..)` checks nothing
+/// today (the main window's policy is unrestricted); it is kept so a future
+/// main-window policy applies to toast snoozes too.
 pub fn snooze_request(idea_id: &str, until: &str) -> AppResult<(String, String)> {
     if !safe_idea_id(idea_id) {
         return Err(AppError::Message("invalid idea id".to_string()));
