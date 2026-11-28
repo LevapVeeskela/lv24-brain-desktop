@@ -35,8 +35,7 @@ export interface IdeasStoreOptions {
   /**
    * WS8 integration point: the desktop reminder settings pass their
    * `defaultLeadMinutes` getter here. The store writes the concrete value into
-   * new ideas and edits that leave the reminder untouched; an explicit record
-   * value always wins.
+   * new ideas only; an edit never adds a lead the user did not choose.
    */
   defaultLeadMinutes?: () => number | null | undefined;
 }
@@ -480,7 +479,7 @@ export class IdeasStore {
     try {
       const saved = await this.source.update(
         ideaId,
-        this.withDefaultLead(ideaId, patch),
+        patch,
       );
       runInAction(() => {
         this.replace(saved);
@@ -619,47 +618,6 @@ export class IdeasStore {
     }
     const value = Math.trunc(minutes);
     return value > 0 && value <= IDEA_REMIND_MAX ? value : null;
-  }
-
-  /**
-   * Applies the desktop default lead when a content edit does not touch the
-   * reminder. An explicit stored value always wins, a status/completion-only
-   * change never adds a lead, and the record receives the concrete minutes,
-   * never a hidden "use default" marker.
-   */
-  private withDefaultLead(
-    ideaId: string,
-    patch: IdeaUpdateInput,
-  ): IdeaUpdateInput {
-    if (patch.remindBeforeMinutes !== undefined) {
-      return patch;
-    }
-    const current = this.items.find((idea) => idea.id === ideaId);
-    if (!current || current.remindBeforeMinutes) {
-      return patch;
-    }
-    const touchesContent =
-      patch.title !== undefined ||
-      patch.body !== undefined ||
-      patch.projectId !== undefined ||
-      patch.priority !== undefined ||
-      patch.dueAt !== undefined ||
-      patch.dueDate !== undefined ||
-      patch.tags !== undefined;
-    if (!touchesContent || patch.completionNote !== undefined) {
-      return patch;
-    }
-    // A lead without a due instant is inert; only edit a dated idea. Either
-    // explicit due clear (the drawer always sends both) clears the day.
-    const dueCleared = patch.dueAt === null || patch.dueDate === null;
-    const hasDue =
-      !dueCleared &&
-      Boolean(patch.dueAt ?? patch.dueDate ?? current.dueAt ?? current.dueDate);
-    if (!hasDue) {
-      return patch;
-    }
-    const lead = this.defaultLead();
-    return lead === null ? patch : { ...patch, remindBeforeMinutes: lead };
   }
 
   /**

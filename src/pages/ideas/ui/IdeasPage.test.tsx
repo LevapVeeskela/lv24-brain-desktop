@@ -33,7 +33,7 @@ describe("IdeasPage", () => {
     const { ideas, projects } = stores();
     const html = renderPage(<IdeasPage ideas={ideas} projects={projects} />);
 
-    expect(html).toContain("<h2>Ideas</h2>");
+    expect(html).toContain('<h2 class="sr-only">Ideas</h2>');
     expect(html).toContain("5 open");
     expect(html).toContain("2 due today");
     expect(html).toContain("Overdue");
@@ -41,11 +41,12 @@ describe("IdeasPage", () => {
     expect(html).toContain("This week");
     expect(html).toContain("Later");
     expect(html).toContain("Позвонить стоматологу");
-    expect(html).toContain("! 2d");
+    expect(html).toContain("2d overdue");
     expect(html).toContain("18:00");
-    expect(html).toContain("Remind 2 h");
+    expect(html).not.toContain("Remind 2 h");
     expect(html).toContain("All day");
-    expect(html).toContain("lv24-brain-desktop");
+    expect(html).toContain("LV24 Brain Desktop");
+    expect(html).toContain("idea-row--high");
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("Починить футер");
     expect(html).toContain('role="tabpanel"');
@@ -155,14 +156,43 @@ describe("IdeasPage", () => {
     expect(html).toContain("git conflict markers");
   });
 
-  it("offers undo after a completion and after a trash move", () => {
+  it("posts completion and trash undo to the feedback channel, not inline", () => {
+    // Effects do not run in the static renderer, so the inline copy must be
+    // gone and the global channel must be mounted for the page effects.
     const { ideas, projects } = stores();
     ideas.lastCompleted = ideas.items[0];
     ideas.lastTrashed = ideas.items[1];
     const html = renderPage(<IdeasPage ideas={ideas} projects={projects} />);
-    expect(html).toContain("Позвонить стоматологу");
-    expect(html).toContain("moved to trash.");
-    expect(html).toContain("Undo");
+    expect(html).toContain('class="feedback-channel"');
+    expect(html).not.toContain("moved to trash.");
+    expect(html).not.toContain("completed.");
+  });
+
+  it("keeps completion feedback out of the flow above the list", () => {
+    // Arrange
+    const { ideas, projects } = stores();
+    ideas.lastCompleted = ideas.items[0];
+    ideas.lastTrashed = ideas.items[1];
+    ideas.actionError = "engine busy";
+    ideas.quickAddError = "title too long";
+
+    // Act
+    const html = renderPage(<IdeasPage ideas={ideas} projects={projects} />);
+
+    // Assert
+    const listAt = html.indexOf('id="ideas-list"');
+    expect(listAt).toBeGreaterThan(-1);
+    expect(html.slice(0, listAt)).not.toMatch(/class="notice[ "]/);
+  });
+
+  it("folds the hint into the quick-add placeholder and labels the scope", () => {
+    const { ideas, projects } = stores();
+    const html = renderPage(<IdeasPage ideas={ideas} projects={projects} />);
+    expect(html).not.toContain('<p class="muted small">Enter adds');
+    expect(html).toMatch(/id="ideas-quick-add"[^>]*title="Enter adds/);
+    expect(html).toMatch(/<span class="sr-only">Project scope<\/span>/);
+    expect(html).not.toContain('<h2>Ideas</h2>');
+    expect(html).not.toMatch(/id="ideas-list"[^>]*tabindex/);
   });
 
   it("renders the quick-add form and search box labels", () => {
@@ -198,7 +228,7 @@ describe("IdeasPage", () => {
       <IdeasPage ideas={ideas} projects={projects} />,
       "ru",
     );
-    expect(ru).toContain("<h2>Идеи</h2>");
+    expect(ru).toContain('<h2 class="sr-only">Идеи</h2>');
     expect(ru).toContain("Сегодня");
     expect(ru).toContain("На этой неделе");
 
@@ -206,7 +236,7 @@ describe("IdeasPage", () => {
       <IdeasPage ideas={ideas} projects={projects} />,
       "zh",
     );
-    expect(zh).toContain("<h2>想法</h2>");
+    expect(zh).toContain('<h2 class="sr-only">想法</h2>');
     expect(zh).toContain("今天");
   });
 });

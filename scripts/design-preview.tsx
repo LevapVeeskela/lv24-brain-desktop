@@ -1,6 +1,7 @@
 /**
  * Development-only visual QA fixture. This file is never imported by src/main.
  * Use /scripts/design-preview.html?locale=ru&state=normal#/connections
+ * Locales: en | ru | zh. Routes include #/ideas and #/ (Ideas today card).
  * States: normal | empty | error | loading. All records are fictional.
  * @tauri-apps/api/mocks intercepts IPC and events; no engine/network is used.
  */
@@ -10,6 +11,8 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Connection, Run } from "../src/entities/connection/model/types";
 import type { ShellStatus } from "../src/entities/engine/model/types";
 import type { ProviderDescriptor } from "../src/entities/provider/model/types";
+import type { Idea, IdeaFilter, IdeaStatus } from "../src/entities/ideas";
+import { createFakeIdeasSource, FAKE_IDEA_PROBLEMS, fakeIdeas } from "../src/pages/ideas/api/fakeIdeas";
 import { App } from "../src/app/App";
 import "../src/app/styles/global.css";
 
@@ -18,7 +21,8 @@ if (!import.meta.env.DEV || !["localhost", "127.0.0.1", "[::1]"].includes(locati
 }
 
 const query = new URLSearchParams(location.search);
-const locale = query.get("locale") === "ru" ? "ru" : "en";
+const requestedLocale = query.get("locale");
+const locale = requestedLocale === "ru" || requestedLocale === "zh" ? requestedLocale : "en";
 const requestedState = query.get("state");
 const state = requestedState === "empty" || requestedState === "error" || requestedState === "loading"
   ? requestedState
@@ -50,6 +54,9 @@ const shell: ShellStatus = {
   desktopVersion: "1.0.1",
   deepLinkScheme: "lv24brain",
   logDir: "C:\\Example\\Brain\\logs",
+  machine: "EXAMPLE-PC",
+  previousSessionUnclean: false,
+  sessionDiagnosticsAvailable: false,
 };
 
 const seedConnections: Connection[] = [
@@ -79,6 +86,9 @@ const runs: Run[] = state === "empty" ? [] : statuses.map((status, index) => ({
 }));
 
 const projects = state === "empty" ? [] : [
+  { id: "personal", name: locale === "ru" ? "Личное" : locale === "zh" ? "个人" : "Personal" },
+  { id: "lv24-brain", name: "LV24 Brain" },
+  { id: "lv24-brain-desktop", name: "LV24 Brain Desktop" },
   { id: "atlas", name: locale === "ru" ? "Атлас — инженерная база знаний" : "Atlas — engineering knowledge" },
   { id: "design", name: locale === "ru" ? "Дизайн-система" : "Design system" },
   { id: "platform", name: locale === "ru" ? "Платформа и инфраструктура" : "Platform & infrastructure" },
@@ -114,6 +124,111 @@ const failure = locale === "ru"
   ? "Демонстрационная ошибка: источник временно недоступен. Повторите попытку."
   : "Fixture error: the source is temporarily unavailable. Try again.";
 
+// Ideas: the shared 1.8 fixtures plus edge cases for the 1.9 density pass
+// (someday with a past date, a high-priority row, a done idea with a
+// completion note and a long title).
+const ideasNow = new Date();
+function dayKey(offset: number): string {
+  const day = new Date(ideasNow.getFullYear(), ideasNow.getMonth(), ideasNow.getDate() + offset);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+}
+const ideaStamp = new Date(ideasNow.getTime() - 3 * 86_400_000).toISOString();
+const extraIdeas: Idea[] = [
+  {
+    id: "idea-fixture-someday-past-01jcs0000000000000000000", projectId: "personal",
+    title: locale === "zh" ? "以后再整理相册" : locale === "ru" ? "Когда-нибудь разобрать фотоархив" : "Sort the photo archive some day",
+    status: "someday", priority: "normal", dueDate: dayKey(-5), tags: [], body: "",
+    source: { type: "manual" }, createdAt: ideaStamp, updatedAt: ideaStamp,
+  },
+  {
+    id: "idea-fixture-long-title-01jcs0000000000000000000", projectId: "lv24-brain-desktop",
+    title: locale === "zh"
+      ? "检查在 200% 缩放和窄窗口下想法列表、日历和抽屉的布局是否仍然可读且不会出现横向滚动条"
+      : locale === "ru"
+        ? "Проверить, что список идей, календарь и карточка остаются читаемыми при масштабе 200 % и узком окне без горизонтальной прокрутки"
+        : "Check that the ideas list, calendar and drawer stay readable at 200% zoom and in a narrow window without horizontal scrolling",
+    status: "open", priority: "high", dueDate: dayKey(3), tags: ["a11y"], body: "",
+    source: { type: "desktop" }, createdAt: ideaStamp, updatedAt: ideaStamp,
+  },
+  {
+    id: "idea-fixture-done-note-01jcs0000000000000000000", projectId: "lv24-brain",
+    title: locale === "zh" ? "发布 1.8 版本说明" : locale === "ru" ? "Опубликовать заметки к релизу 1.8" : "Publish the 1.8 release notes",
+    status: "done", priority: "normal", tags: [], body: "",
+    completionNote: locale === "ru" ? "Опубликовано на сайте документации." : "Published on the docs site.",
+    completedAt: ideaStamp, source: { type: "manual" }, createdAt: ideaStamp, updatedAt: ideaStamp,
+  },
+];
+const ideasSource = createFakeIdeasSource({
+  now: () => new Date(),
+  ideas: state === "empty" ? [] : [...fakeIdeas(ideasNow), ...extraIdeas],
+  problems: state === "empty" ? [] : FAKE_IDEA_PROBLEMS,
+});
+
+/** camelCase entity back to the snake_case wire row that `parseIdea` reads. */
+function ideaWire(idea: Idea) {
+  return {
+    id: idea.id, project_id: idea.projectId, title: idea.title, status: idea.status,
+    priority: idea.priority, due_at: idea.dueAt, due_date: idea.dueDate,
+    remind_before_minutes: idea.remindBeforeMinutes, tags: idea.tags, body: idea.body,
+    source: idea.source, completed_at: idea.completedAt, completion_note: idea.completionNote,
+    created_at: idea.createdAt, updated_at: idea.updatedAt,
+  };
+}
+
+function ideaFilter(search: URLSearchParams): IdeaFilter {
+  const statuses = search.get("status")?.split(",").filter(Boolean) as IdeaStatus[] | undefined;
+  return {
+    projectId: search.get("project") ?? undefined,
+    query: search.get("q") ?? undefined,
+    ...(statuses?.length ? { statuses } : {}),
+  };
+}
+
+async function ideasApi(method: string, path: string, search: URLSearchParams, rawBody: unknown) {
+  const body = (typeof rawBody === "string" && rawBody ? JSON.parse(rawBody) : {}) as Record<string, unknown>;
+  if (path === "/v1/ideas" && method === "GET") {
+    const page = await ideasSource.list(ideaFilter(search));
+    return response({ ideas: page.ideas.map(ideaWire), problems: page.problems, total: page.ideas.length });
+  }
+  if (path === "/v1/ideas" && method === "POST") {
+    const idea = await ideasSource.create({
+      title: String(body.title ?? ""), projectId: String(body.project_id ?? "personal"),
+      source: { type: "desktop" },
+      ...(typeof body.due_date === "string" ? { dueDate: body.due_date } : {}),
+      ...(typeof body.remind_before_minutes === "number" ? { remindBeforeMinutes: body.remind_before_minutes } : {}),
+    });
+    return response({ idea: ideaWire(idea), project_source: "explicit" }, 201);
+  }
+  if (path === "/v1/ideas/brief") return response({ overdue: [], today: [], week: [], open_count: 0 });
+  if (path === "/v1/ideas/ical") return { status: 200, contentType: "text/calendar", body: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n" };
+  const match = path.match(/^\/v1\/ideas\/([^/]+)(\/restore)?$/);
+  if (!match) return null;
+  const id = decodeURIComponent(match[1]);
+  if (match[2]) return response({ idea: ideaWire(await ideasSource.restore(id)) });
+  if (method === "GET") return response({ idea: ideaWire(await ideasSource.get(id)) });
+  if (method === "DELETE") {
+    await ideasSource.trash(id);
+    return response({ id, trashed: true });
+  }
+  if (method === "PATCH") {
+    const status = typeof body.status === "string" ? (body.status as IdeaStatus) : undefined;
+    const idea = await ideasSource.update(id, {
+      ...(status ? { status } : {}),
+      ...(typeof body.title === "string" ? { title: body.title } : {}),
+      ...(typeof body.completion_note === "string" ? { completionNote: body.completion_note } : {}),
+    });
+    return response({ idea: ideaWire(idea) });
+  }
+  return null;
+}
+
+const reminderStatus = {
+  settings: { remindersEnabled: true, defaultLeadMinutes: 10, quietHoursStart: "22:00", quietHoursEnd: "08:00", hideTitles: false, notifySound: true },
+  permission: "granted",
+  missed: null,
+  deliveryError: null,
+};
+
 function response(body: unknown, status = 200) {
   return { status, contentType: "application/json", body: JSON.stringify(body) };
 }
@@ -125,8 +240,13 @@ async function waitForFixtureData(): Promise<void> {
 async function localApi(args: Record<string, unknown>) {
   await waitForFixtureData();
   if (state === "error") return response({ error: { code: "fixture_unavailable", message: failure } }, 503);
-  const path = new URL(String(args.path), "http://fixture.invalid").pathname;
+  const url = new URL(String(args.path), "http://fixture.invalid");
+  const path = url.pathname;
   const method = String(args.method);
+  if (path.startsWith("/v1/ideas")) {
+    const handled = await ideasApi(method, path, url.searchParams, args.body);
+    if (handled) return handled;
+  }
   if (path === "/v1/projects") return response(projects);
   if (path === "/v1/runs") return response(runs);
   if (path === "/v1/schedules") return response(connections.map((item) => ({ connectionId: item.id, schedule: item.schedule ?? "manual" })));
@@ -209,6 +329,12 @@ mockIPC(async (command, payload) => {
       return streamId;
     }
     case "run_log_close": return undefined;
+    case "ui_ready": return undefined;
+    case "reminders_settings_get": return structuredClone(reminderStatus);
+    case "reminders_settings_set":
+      reminderStatus.settings = { ...reminderStatus.settings, ...(args.settings as object) };
+      return structuredClone(reminderStatus);
+    case "reminders_dismiss_digest": return undefined;
     default: throw new Error(`Unimplemented fixture command: ${command}`);
   }
 }, { shouldMockEvents: true });

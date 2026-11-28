@@ -349,7 +349,7 @@ describe("IdeasStore", () => {
     expect(calls).toBe(2);
   });
 
-  it("writes the desktop default lead into new ideas and untouched edits", async () => {
+  it("writes the desktop default lead into new ideas but never on edit", async () => {
     const source = createFakeIdeasSource({
       now: () => now,
       ideas: [
@@ -382,10 +382,10 @@ describe("IdeasStore", () => {
       return update(id, patch);
     };
     await ideas.save("no-lead", { title: "Переименовано" });
-    expect(saved?.remindBeforeMinutes).toBe(60);
+    expect(saved?.remindBeforeMinutes).toBeUndefined();
     expect(
       ideas.items.find((idea) => idea.id === "no-lead")?.remindBeforeMinutes,
-    ).toBe(60);
+    ).toBeUndefined();
   });
 
   it("keeps an explicit reminder and an explicit clear", async () => {
@@ -446,14 +446,14 @@ describe("IdeasStore", () => {
     await ideas.load();
     ideas.setDefaultLeadMinutes(() => 30);
 
-    let patch: IdeaUpdateInput | undefined;
-    const update = source.update.bind(source);
-    source.update = async (id, input) => {
-      patch = input;
-      return update(id, input);
+    let created: IdeaCreateInput | undefined;
+    const create = source.create.bind(source);
+    source.create = async (input) => {
+      created = input;
+      return create(input);
     };
-    await ideas.save("dated", { title: "Renamed" });
-    expect(patch?.remindBeforeMinutes).toBe(30);
+    await ideas.quickAdd("Renamed");
+    expect(created?.remindBeforeMinutes).toBe(30);
   });
 
   it("does not write a lead when reminders are off or the setting is absent", async () => {
@@ -609,33 +609,5 @@ describe("IdeasStore", () => {
     await Promise.resolve();
 
     expect(ideas.drawerIdea?.body).toBe("Full body");
-  });
-
-  it("treats either explicit due clear as clearing the default lead", async () => {
-    const source = createFakeIdeasSource({
-      now: () => now,
-      ideas: [
-        ideaFixture({
-          id: "dated",
-          projectId: "lv24",
-          dueDate: "2026-12-01",
-        }),
-      ],
-    });
-    const ideas = new IdeasStore(source, {
-      now: () => now,
-      defaultLeadMinutes: () => 60,
-    });
-    await ideas.load();
-
-    let patch: IdeaUpdateInput | undefined;
-    const update = source.update.bind(source);
-    source.update = async (id, input) => {
-      patch = input;
-      return update(id, input);
-    };
-
-    await ideas.save("dated", { title: "Renamed", dueAt: null });
-    expect(patch?.remindBeforeMinutes).toBeUndefined();
   });
 });

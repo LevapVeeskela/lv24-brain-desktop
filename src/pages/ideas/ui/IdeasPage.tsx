@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Project } from "@/entities/project/model/types";
 import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
+import { isClosedIdeaStatus } from "@/entities/ideas";
 import {
   createFakeIdeaExportSource,
   type IdeaExportSource,
@@ -13,6 +14,7 @@ import { Button } from "@/shared/ui/Button";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Loading } from "@/shared/ui/Loading";
 import { Notice } from "@/shared/ui/Notice";
+import { useFeedback } from "@/shared/ui/Feedback";
 import { Select } from "@/shared/ui/Select";
 import { formatCalendarDate } from "../model/calendar";
 import type { IdeaScope, IdeasStore, IdeasView } from "../model/IdeasStore";
@@ -25,6 +27,9 @@ import { isTypingTarget, resolveIdeasShortcut } from "../model/keyboard";
 import { IdeaDrawer, type IdeaProjectOption } from "./IdeaDrawer";
 import { IdeaRow } from "./IdeaRow";
 import { IdeasCalendar } from "./IdeasCalendar";
+
+/** How long the one-shot completion fade class stays on a row. */
+const JUST_DONE_MS = 600;
 
 const IDEAS_VIEWS: readonly IdeasView[] = ["focus", "all", "calendar"];
 
@@ -71,12 +76,15 @@ export const IdeasPage = observer(function IdeasPage({
   exportSource?: IdeaExportSource;
 }) {
   const { t, locale } = useI18n();
+  const { notify, dismiss } = useFeedback();
   const [params, setParams] = useSearchParams();
+  const [justDoneId, setJustDoneId] = useState<string | null>(null);
   const [quickTitle, setQuickTitle] = useState("");
   const [quickDate, setQuickDate] = useState<string | null>(null);
   const quickRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const dismissedFocusRef = useRef<string | null>(null);
+  const toggleRef = useRef<(ideaId: string) => void>(() => undefined);
   const focusId = params.get("focus");
   const newIdeaParam = params.get("new");
   const now = ideas.nowDate();
@@ -151,6 +159,77 @@ export const IdeasPage = observer(function IdeasPage({
       ?.scrollIntoView({ block: "nearest" });
   }, [ideas.cursorId]);
 
+  // Completion, trash and action errors go to the global feedback channel so
+  // the list never jumps; each undo is bound to the idea it reverts.
+  const completed = ideas.lastCompleted;
+  useEffect(() => {
+    if (!completed) {
+      return;
+    }
+    const id = notify(t("ideas.completed", { title: completed.title }), "success", {
+      label: t("ideas.undo"),
+      run: () => {
+        if (ideas.lastCompleted?.id === completed.id) {
+          void ideas.undoComplete();
+        }
+      },
+    });
+    return () => dismiss(id);
+    // `t` follows `locale`; listing it would re-post on every provider render.
+  }, [completed, ideas, notify, dismiss, locale]);
+
+  const trashed = ideas.lastTrashed;
+  useEffect(() => {
+    if (!trashed) {
+      return;
+    }
+    const id = notify(t("ideas.trashed", { title: trashed.title }), "success", {
+      label: t("ideas.undo"),
+      run: () => {
+        if (ideas.lastTrashed?.id === trashed.id) {
+          void ideas.restoreLast();
+        }
+      },
+    });
+    return () => dismiss(id);
+  }, [trashed, ideas, notify, dismiss, locale]);
+
+  const actionError = ideas.actionError;
+  useEffect(() => {
+    // The open drawer renders its own error above its backdrop.
+    if (actionError && !ideas.drawerOpen) {
+      notify(actionError, "error");
+    }
+  }, [actionError, ideas, notify]);
+
+  const quickAddError = ideas.quickAddError;
+  useEffect(() => {
+    if (quickAddError) {
+      notify(`${t("ideas.quickAddFailed")} ${quickAddError}`, "error");
+    }
+  }, [quickAddError, notify, locale]);
+
+  useEffect(() => {
+    if (!justDoneId) {
+      return;
+    }
+    const timer = setTimeout(() => setJustDoneId(null), JUST_DONE_MS);
+    return () => clearTimeout(timer);
+  }, [justDoneId]);
+
+  const toggleIdea = (ideaId: string): void => {
+    const current = ideas.items.find((idea) => idea.id === ideaId);
+    if (current && !isClosedIdeaStatus(current.status)) {
+      setJustDoneId(ideaId);
+    }
+    void ideas.toggleDone(ideaId);
+  };
+  toggleRef.current = toggleIdea;
+
+  const projectNames = new Map(
+    projects.items.map((project) => [project.id, project.name || project.id]),
+  );
+
   const closeDrawer = (): void => {
     dismissedFocusRef.current = focusId;
     ideas.closeDrawer();
@@ -208,7 +287,7 @@ export const IdeasPage = observer(function IdeasPage({
         case "toggle":
           event.preventDefault();
           if (ideas.cursorId) {
-            void ideas.toggleDone(ideas.cursorId);
+            toggleRef.current(ideas.cursorId);
           }
           break;
         case "edit":
@@ -259,123 +338,9 @@ export const IdeasPage = observer(function IdeasPage({
     ideas.actionId === drawerIdea.id;
 
   return (
-    <div className="page ideas-page">
-      <div className="page-header">
-        <div>
-          <h2>{t("ideas.title")}</h2>
-          <p className="muted">{t("ideas.subtitle")}</p>
-        </div>
-        <span className="idea-counts">
-          <span className="idea-open-count">
-            {t("ideas.openCount", { count: ideas.openCount })}
-          </span>
-          {ideas.dueTodayCount > 0 ? (
-            <span className="idea-open-count is-today">
-              {t("ideas.dueTodayCount", { count: ideas.dueTodayCount })}
-            </span>
-          ) : null}
-        </span>
-      </div>
-
-      {ideas.error ? (
-        <Notice
-          variant="error"
-          action={
-            <Button variant="link" onClick={() => void ideas.refresh()}>
-              {t("actions.retry")}
-            </Button>
-          }
-        >
-          <span>{ideas.error}</span>
-        </Notice>
-      ) : null}
-
-      {ideas.actionError ? (
-        <Notice
-          variant="error"
-          action={
-            <Button variant="link" onClick={ideas.dismissError}>
-              {t("actions.dismiss")}
-            </Button>
-          }
-        >
-          <span>{ideas.actionError}</span>
-        </Notice>
-      ) : null}
-
-      {ideas.problems.length > 0 ? (
-        <Notice variant="warning">
-          <div>
-            <strong>{t("ideas.problemTitle")}</strong>
-            <p className="muted small">{t("ideas.problemHint")}</p>
-            <ul className="idea-problems">
-              {ideas.problems.map((problem) => (
-                <li key={problem.path}>
-                  <code>{problem.path}</code>
-                  <span className="muted small">
-                    {" "}
-                    · {problem.reason}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </Notice>
-      ) : null}
-
-      {ideas.truncated ? (
-        <Notice variant="warning">
-          <span>
-            {t("ideas.truncated", {
-              loaded: ideas.items.length,
-              total: ideas.total ?? ideas.items.length,
-            })}
-          </span>
-        </Notice>
-      ) : null}
-
-      {ideas.lastCompleted ? (
-        <Notice
-          variant="info"
-          action={
-            <Button
-              variant="link"
-              disabled={Boolean(ideas.action)}
-              onClick={() => void ideas.undoComplete()}
-            >
-              {t("ideas.undo")}
-            </Button>
-          }
-        >
-          <span>
-            {t("ideas.completed", { title: ideas.lastCompleted.title })}
-          </span>
-        </Notice>
-      ) : null}
-
-      {ideas.lastTrashed ? (
-        <Notice
-          variant="info"
-          action={
-            <Button
-              variant="link"
-              disabled={Boolean(ideas.action)}
-              onClick={() => void ideas.restoreLast()}
-            >
-              {t("ideas.undo")}
-            </Button>
-          }
-        >
-          <span>{t("ideas.trashed", { title: ideas.lastTrashed.title })}</span>
-        </Notice>
-      ) : null}
-
-      {ideas.quickAddError ? (
-        <Notice variant="error">
-          <span>{t("ideas.quickAddFailed")}</span>
-          <span className="muted small"> {ideas.quickAddError}</span>
-        </Notice>
-      ) : null}
+    <div className="page ideas-page" data-testid="ideas-page-root">
+      {/* The shell top bar already shows the section title; keep the outline. */}
+      <h2 className="sr-only">{t("ideas.title")}</h2>
 
       <div className="ideas-toolbar">
         <div
@@ -437,9 +402,10 @@ export const IdeasPage = observer(function IdeasPage({
           ))}
         </div>
 
-        <label className="field ideas-scope">
-          <span>{t("ideas.scope")}</span>
+        <label className="ideas-scope">
+          <span className="sr-only">{t("ideas.scope")}</span>
           <Select
+            data-testid="ideas-scope-select"
             value={ideas.scope}
             onChange={(event) =>
               ideas.setScope(event.target.value as IdeaScope)
@@ -461,6 +427,7 @@ export const IdeasPage = observer(function IdeasPage({
             ref={searchRef}
             className="input"
             type="search"
+            data-testid="ideas-search-input"
             placeholder={t("ideas.searchPlaceholder")}
             value={ideas.query}
             onChange={(event) => ideas.setQuery(event.target.value)}
@@ -471,10 +438,22 @@ export const IdeasPage = observer(function IdeasPage({
             </Button>
           ) : null}
         </div>
+
+        <span className="idea-counts">
+          <span className="idea-open-count">
+            {t("ideas.openCount", { count: ideas.openCount })}
+          </span>
+          {ideas.dueTodayCount > 0 ? (
+            <span className="idea-open-count is-today">
+              {t("ideas.dueTodayCount", { count: ideas.dueTodayCount })}
+            </span>
+          ) : null}
+        </span>
       </div>
 
       <form
         className="ideas-quick-add"
+        data-testid="ideas-quick-add"
         onSubmit={(event) => {
           event.preventDefault();
           submitQuickAdd();
@@ -503,11 +482,14 @@ export const IdeasPage = observer(function IdeasPage({
           ref={quickRef}
           className="input"
           placeholder={t("ideas.quickAddPlaceholder")}
+          title={t("ideas.quickAddHint")}
+          data-testid="ideas-quick-add-input"
           value={quickTitle}
           onChange={(event) => setQuickTitle(event.target.value)}
         />
         <Button
           type="submit"
+          data-testid="ideas-quick-add-submit"
           variant="primary"
           loading={ideas.quickAddBusy}
           disabled={!quickTitle.trim()}
@@ -515,14 +497,25 @@ export const IdeasPage = observer(function IdeasPage({
           {t("ideas.quickAddSubmit")}
         </Button>
       </form>
-      <p className="muted small">{t("ideas.quickAddHint")}</p>
 
       <div
         id="ideas-list"
         role="tabpanel"
-        tabIndex={0}
+        data-testid="ideas-list"
         aria-label={t(`ideas.view.${ideas.view}` as MessageKey)}
       >
+        {ideas.error ? (
+          <Notice
+            variant="error"
+            action={
+              <Button variant="link" onClick={() => void ideas.refresh()}>
+                {t("actions.retry")}
+              </Button>
+            }
+          >
+            <span>{ideas.error}</span>
+          </Notice>
+        ) : null}
         {!ideas.loaded ? (
           ideas.error ? null : <Loading label={t("ideas.loading")} />
         ) : ideas.view === "calendar" ? (
@@ -557,6 +550,7 @@ export const IdeasPage = observer(function IdeasPage({
                   ? t("ideas.emptyProject")
                   : t("ideas.empty")
               }
+              hint={t("ideas.subtitle")}
             />
           )
         ) : ideas.view === "focus" ? (
@@ -592,20 +586,22 @@ export const IdeasPage = observer(function IdeasPage({
                     )}
                   </h3>
                   {collapsed ? null : (
-                    <ul className="idea-list">
+                    <ul className="idea-list" data-testid="ideas-group-list">
                       {group.ideas.map((idea) => (
                         <IdeaRow
                           key={idea.id}
                           idea={idea}
                           now={now}
                           locale={locale}
+                          projectName={projectNames.get(idea.projectId)}
                           cursor={idea.id === ideas.cursorId}
+                          justDone={idea.id === justDoneId}
                           busy={
                             ideas.actionId === idea.id &&
                             ideas.action !== null
                           }
                           onOpen={() => ideas.openDrawer(idea.id)}
-                          onToggle={() => void ideas.toggleDone(idea.id)}
+                          onToggle={() => toggleIdea(idea.id)}
                         />
                       ))}
                     </ul>
@@ -615,22 +611,58 @@ export const IdeasPage = observer(function IdeasPage({
             })}
           </div>
         ) : (
-          <ul className="idea-list idea-list-all">
+          <ul className="idea-list idea-list-all" data-testid="ideas-all-list">
             {ideas.visible.map((idea) => (
               <IdeaRow
                 key={idea.id}
                 idea={idea}
                 now={now}
                 locale={locale}
+                projectName={projectNames.get(idea.projectId)}
                 cursor={idea.id === ideas.cursorId}
+                justDone={idea.id === justDoneId}
                 busy={ideas.actionId === idea.id && ideas.action !== null}
                 onOpen={() => ideas.openDrawer(idea.id)}
-                onToggle={() => void ideas.toggleDone(idea.id)}
+                onToggle={() => toggleIdea(idea.id)}
               />
             ))}
           </ul>
         )}
       </div>
+
+      {ideas.truncated ? (
+        <Notice variant="warning">
+          <span>
+            {t("ideas.truncated", {
+              loaded: ideas.items.length,
+              total: ideas.total ?? ideas.items.length,
+            })}
+          </span>
+        </Notice>
+      ) : null}
+
+      {ideas.problems.length > 0 ? (
+        <Notice variant="warning">
+          <details className="idea-problems-details" data-testid="ideas-problems">
+            <summary>
+              <strong>{t("ideas.problemTitle")}</strong>{" "}
+              <span className="muted small">({ideas.problems.length})</span>
+            </summary>
+            <p className="muted small">{t("ideas.problemHint")}</p>
+            <ul className="idea-problems">
+              {ideas.problems.map((problem) => (
+                <li key={problem.path}>
+                  <code>{problem.path}</code>
+                  <span className="muted small">
+                    {" "}
+                    · {problem.reason}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </Notice>
+      ) : null}
 
       {drawerIdea ? (
         <IdeaDrawer

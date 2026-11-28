@@ -1,16 +1,21 @@
 import { observer } from "mobx-react-lite";
 import { Link } from "react-router-dom";
-import type { IdeasStore } from "@/pages/ideas/model/IdeasStore";
-import { dueChip } from "@/pages/ideas/model/format";
-import { dueChipText } from "@/pages/ideas/ui/labels";
+import { ideaDueLabel, type IdeasTodaySource } from "@/entities/ideas";
 import { useI18n } from "@/shared/i18n";
 import { Card } from "@/shared/ui/Card";
 
-/** Compact dashboard card: overdue and today, at most three rows. */
+/**
+ * Compact dashboard card: overdue and today, at most three rows. Each row
+ * matches the Ideas list: body-font title, a muted `project · due` line and a
+ * pill only when the idea is overdue.
+ */
 export const IdeasTodayCard = observer(function IdeasTodayCard({
   ideas,
+  projectName,
 }: {
-  ideas: IdeasStore;
+  ideas: IdeasTodaySource;
+  /** Registry name lookup; the raw project id is the fallback. */
+  projectName?: (projectId: string) => string | undefined;
 }) {
   const { t, locale } = useI18n();
   const now = ideas.nowDate();
@@ -25,40 +30,44 @@ export const IdeasTodayCard = observer(function IdeasTodayCard({
             {t("ideas.todayCard.open", { count: ideas.openCount })}
           </p>
         </div>
-        <Link className="text-link" to="/ideas">
+        <Link className="text-link" to="/ideas" data-testid="ideas-today-all-link">
           {t("ideas.todayCard.all")} →
         </Link>
       </div>
       {preview.length > 0 ? (
-        <ul className="idea-preview-list">
+        <ul className="idea-preview-list" data-testid="ideas-today-list">
           {preview.map((idea) => {
-            const chip = dueChip(idea, now, locale);
+            const due = ideaDueLabel(idea, now, locale, t);
+            const meta = [projectName?.(idea.projectId) || idea.projectId];
+            if (due && !due.overdue) {
+              meta.push(due.text);
+            }
             return (
-              <li className="idea-preview-row" key={idea.id}>
-                <Link
-                  className="table-link"
-                  to={`/ideas?focus=${encodeURIComponent(idea.id)}`}
-                >
-                  {idea.title}
-                </Link>
-                <span className="idea-chips">
-                  {chip ? (
-                    <span
-                      className={`idea-chip idea-due${chip.kind === "overdue" ? " is-overdue" : ""}`}
-                    >
-                      {dueChipText(chip, t)}
-                    </span>
-                  ) : null}
-                  <span className="idea-chip idea-project">
-                    {idea.projectId}
-                  </span>
+              <li
+                className={`idea-preview-row${idea.priority === "high" ? " idea-row--high" : ""}`}
+                key={idea.id}
+                data-testid="ideas-today-row"
+              >
+                <span className="idea-preview-main">
+                  <Link
+                    className="idea-preview-title"
+                    to={`/ideas?focus=${encodeURIComponent(idea.id)}`}
+                  >
+                    {idea.title}
+                  </Link>
+                  <span className="idea-meta-line">{meta.join(" · ")}</span>
                 </span>
+                {due?.overdue ? (
+                  <span className="idea-chip idea-due is-overdue">{due.text}</span>
+                ) : null}
               </li>
             );
           })}
         </ul>
       ) : (
-        <p className="muted">{t("ideas.todayCard.empty")}</p>
+        <p className="muted" data-testid="ideas-today-empty">
+          {t("ideas.todayCard.empty")}
+        </p>
       )}
     </Card>
   );
