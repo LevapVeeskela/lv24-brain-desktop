@@ -17,13 +17,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::plugin::PermissionState;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, State};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::engine::Supervisor;
 use crate::error::{AppError, AppResult};
 use crate::jsonfile::write_json_atomic;
 use crate::settings::{ReminderSettings, SettingsStore};
+use crate::windows::{emit_main, main_window};
 
 pub const EVENT_FOCUS: &str = "ideas-focus";
 pub const EVENT_MISSED: &str = "ideas-missed";
@@ -36,11 +37,17 @@ pub const TICK_SECS: u64 = 30;
 pub const MISSED_GRACE_SECS: i64 = 300;
 const DIGEST_PREVIEW_ITEMS: usize = 10;
 const MAX_LEAD_MINUTES: i64 = 10_080;
+/// Last local-day offset (inclusive) that is still the `week` due bucket.
+const DUE_WEEK_DAYS: i64 = 6;
 const ALL_DAY_DUE_HOUR: u32 = 9;
 const SECONDS_PER_DAY: i64 = 86_400;
 
 const TRIGGER_DUE: &str = "due";
 const TRIGGER_LEAD: &str = "lead";
+
+/// Reminder poll: open and doing ideas only, without the engine's
+/// problem-row scan of the whole data directory (audit #7).
+pub const IDEAS_POLL_PATH: &str = "/v1/ideas?status=open,doing&limit=1000&problems=false";
 
 // ---------------------------------------------------------------------------
 // Clock and local time
@@ -372,8 +379,16 @@ pub struct IdeaReminder {
 }
 
 impl IdeaReminder {
-    fn is_open(&self) -> bool {
-        self.status == "open" || self.status == "doing"
+    /// The engine's due bucket for this row; `None` rows are never scheduled
+    /// (terminal, someday or no due).
+    fn due_state(&self, now: i64, zone: &dyn Zone) -> DueState {
+        due_state(
+            &self.status,
+            self.due_at.as_deref(),
+            self.due_date.as_deref(),
+            now,
+            zone,
+        )
     }
 
     /// Effective due instant and the raw string that keys the watermark.
@@ -391,10 +406,8 @@ impl IdeaReminder {
         ))
     }
 
+    /// Triggers of a row the caller already classified as scheduled.
     fn triggers(&self, zone: &dyn Zone) -> Vec<Trigger> {
-        if !self.is_open() {
-            return Vec::new();
-        }
         let Some((due_at, due_key)) = self.effective_due(zone) else {
             return Vec::new();
         };
@@ -402,6 +415,7 @@ impl IdeaReminder {
             kind: TriggerKind::Due,
             due_key: due_key.clone(),
             fire_at: due_at,
+            due_at,
         }];
         if let Some(lead) = self.remind_before_minutes.filter(|minutes| *minutes > 0) {
             let lead = i64::from(lead).min(MAX_LEAD_MINUTES);
@@ -409,15 +423,15 @@ impl IdeaReminder {
                 kind: TriggerKind::Lead,
                 due_key,
                 fire_at: due_at - lead * 60,
+                due_at,
             });
         }
         triggers
     }
 
+    /// Calendar-date match used for the tray "due today" count; it matches
+    /// the engine's `IdeaDueToday` (a timed due earlier today still counts).
     fn is_due_on(&self, day: CivilDate, zone: &dyn Zone) -> bool {
-        if !self.is_open() {
-            return false;
-        }
         if let Some(raw) = self.due_at.as_deref() {
             if let Some(epoch) = parse_rfc3339(raw) {
                 return local_from_epoch(zone, epoch).date == day;
@@ -450,11 +464,113 @@ pub struct Trigger {
     pub kind: TriggerKind,
     pub due_key: String,
     pub fire_at: i64,
+    /// The effective due instant the trigger belongs to.
+    pub due_at: i64,
 }
 
 impl Trigger {
     fn key(&self, idea_id: &str) -> String {
         format!("{idea_id}|{}|{}", self.due_key, self.kind.as_str())
+    }
+}
+
+/// The engine's due bucket (`internal/domain/idea_due.go`). The shared
+/// fixture `idea-due-state.v1.json` pins it for Go, TS and Rust.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DueState {
+    None,
+    Overdue,
+    Today,
+    Week,
+    Later,
+}
+
+impl DueState {
+    /// The fixture's wire name (`want`).
+    #[cfg(test)]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Overdue => "overdue",
+            Self::Today => "today",
+            Self::Week => "week",
+            Self::Later => "later",
+        }
+    }
+}
+
+/// Classifies a due at `now` on the calendar of `zone`. Terminal and someday
+/// ideas and ideas without a due are `None`. A timed due before `now` is
+/// overdue even on the same day; an all-day date is compared with the local
+/// date of `now`. Otherwise the local-date distance decides: 0 today, 1 to 6
+/// week, more later. An unreadable `due_at` falls back to `due_date`, as the
+/// trigger math does.
+pub fn due_state(
+    status: &str,
+    due_at: Option<&str>,
+    due_date: Option<&str>,
+    now: i64,
+    zone: &dyn Zone,
+) -> DueState {
+    if matches!(status, "done" | "dropped" | "someday") {
+        return DueState::None;
+    }
+    let timed = due_at
+        .filter(|value| !value.is_empty())
+        .and_then(parse_rfc3339);
+    let due_day = match timed {
+        Some(epoch) if epoch < now => return DueState::Overdue,
+        Some(epoch) => local_from_epoch(zone, epoch).date,
+        None => match due_date.and_then(parse_date) {
+            Some(date) => date,
+            None => return DueState::None,
+        },
+    };
+    let today = local_from_epoch(zone, now).date;
+    let days = days_from_civil(due_day.year, due_day.month, due_day.day)
+        - days_from_civil(today.year, today.month, today.day);
+    match days {
+        days if days < 0 => DueState::Overdue,
+        0 => DueState::Today,
+        days if days <= DUE_WEEK_DAYS => DueState::Week,
+        _ => DueState::Later,
+    }
+}
+
+/// One page of the reminder poll and the engine's match count.
+pub struct IdeasPage {
+    pub rows: Vec<IdeaReminder>,
+    pub total: usize,
+    /// Rows the engine returned, including unreadable ones that were skipped.
+    pub returned: usize,
+}
+
+/// Reads the poll page and the engine's `total` (matches before the limit).
+/// A missing `total` is read as the page length, i.e. not truncated.
+pub fn parse_ideas_page(body: &serde_json::Value) -> AppResult<IdeasPage> {
+    let rows = parse_ideas(body)?;
+    let returned = body
+        .get("ideas")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    let total = body
+        .get("total")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| usize::try_from(value).ok())
+        .unwrap_or(returned)
+        .max(returned);
+    Ok(IdeasPage {
+        rows,
+        total,
+        returned,
+    })
+}
+
+impl IdeasPage {
+    /// The engine matched more ideas than this page carries, so absent keys
+    /// are unknown rather than finished.
+    pub fn is_truncated(&self) -> bool {
+        self.total > self.returned
     }
 }
 
@@ -489,10 +605,18 @@ pub fn parse_ideas(body: &serde_json::Value) -> AppResult<Vec<IdeaReminder>> {
 #[serde(rename_all = "camelCase")]
 pub struct PendingReminder {
     pub idea_id: String,
+    /// Empty (and omitted from the file) while `hide_titles` is on.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
     pub due_key: String,
     pub trigger: String,
     pub fire_at: i64,
+}
+
+impl PendingReminder {
+    fn key(&self) -> String {
+        format!("{}|{}|{}", self.idea_id, self.due_key, self.trigger)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -506,6 +630,10 @@ pub struct ReminderFile {
     /// Quiet-hours items waiting for the next open digest.
     #[serde(default)]
     pub digest: Vec<PendingReminder>,
+    /// Digest already shown, kept until `reminders_dismiss_digest` so a
+    /// restart before the user saw the banner does not lose it (audit #6).
+    #[serde(default)]
+    pub shown_digest: Vec<PendingReminder>,
 }
 
 impl ReminderFile {
@@ -539,6 +667,100 @@ impl ReminderFile {
         file.version = 1;
         write_json_atomic(path, &file)
     }
+
+    /// The digest banner awaiting dismissal, if any.
+    pub fn missed(&self) -> Option<MissedEvent> {
+        let event = missed_event(&self.shown_digest);
+        (event.count > 0).then_some(event)
+    }
+
+    /// Clears the shown digest. Notified keys stay, so nothing re-fires.
+    pub fn dismiss_digest(&mut self) -> bool {
+        let changed = !self.shown_digest.is_empty();
+        self.shown_digest.clear();
+        changed
+    }
+
+    /// Takes the planned state. With `hide_titles` every stored title is
+    /// dropped, including ones written before the setting was enabled (P3).
+    /// Returns whether anything that is persisted changed.
+    pub fn apply(&mut self, plan: &Plan, hide_titles: bool) -> bool {
+        // A dismissal that landed while the tick was planning stays dismissed:
+        // only entries still shown here or newly ready in this plan survive.
+        let still_shown: BTreeSet<String> =
+            self.shown_digest.iter().map(PendingReminder::key).collect();
+        let ready: BTreeSet<String> = plan
+            .digest
+            .iter()
+            .flatten()
+            .map(PendingReminder::key)
+            .collect();
+        let shown_digest = plan
+            .shown
+            .iter()
+            .filter(|item| {
+                let key = item.key();
+                still_shown.contains(&key) || ready.contains(&key)
+            })
+            .cloned()
+            .collect();
+        let mut next = Self {
+            version: 1,
+            notified: plan.notified.clone(),
+            digest: plan.pending.clone(),
+            shown_digest,
+        };
+        if hide_titles {
+            next.strip_titles();
+        }
+        let changed = self.notified != next.notified
+            || self.digest != next.digest
+            || self.shown_digest != next.shown_digest;
+        *self = next;
+        changed
+    }
+
+    fn strip_titles(&mut self) {
+        for item in self.digest.iter_mut().chain(self.shown_digest.iter_mut()) {
+            item.title.clear();
+        }
+    }
+}
+
+/// Side effects of one tick, in the order [`commit_tick`] runs them.
+pub trait TickEffects {
+    fn deliver(&mut self, fire: &Fire);
+    fn show_digest(&mut self, event: &MissedEvent);
+    fn save(&mut self, file: &ReminderFile) -> AppResult<()>;
+}
+
+/// Applies a plan: the in-memory watermark first (it is the dedupe source of
+/// truth), then delivery, then the disk write. A crash between delivery and
+/// the write repeats nothing live: the next launch sees the trigger as
+/// missed and folds it into the digest (audit #25, deliver then save).
+/// Returns the save result when a write was attempted.
+pub fn commit_tick(
+    watermark: &Mutex<ReminderFile>,
+    plan: &Plan,
+    hide_titles: bool,
+    retry_save: bool,
+    effects: &mut dyn TickEffects,
+) -> Option<AppResult<()>> {
+    let changed = watermark.lock().unwrap().apply(plan, hide_titles);
+    for fire in &plan.toasts {
+        effects.deliver(fire);
+    }
+    if plan.digest.is_some() {
+        let missed = watermark.lock().unwrap().missed();
+        if let Some(event) = missed {
+            effects.show_digest(&event);
+        }
+    }
+    if !(changed || retry_save) {
+        return None;
+    }
+    let file = watermark.lock().unwrap().clone();
+    Some(effects.save(&file))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -558,6 +780,14 @@ pub struct PlanInput<'a> {
     pub rows: &'a [IdeaReminder],
     pub notified: &'a BTreeMap<String, i64>,
     pub pending: &'a [PendingReminder],
+    /// Digest already shown and not yet dismissed.
+    pub shown: &'a [PendingReminder],
+    /// Keys observed by earlier ticks of this run; `None` on the first
+    /// successful tick after launch.
+    pub seen: Option<&'a BTreeMap<String, i64>>,
+    /// The engine matched more ideas than the page returned.
+    pub truncated: bool,
+    pub hide_titles: bool,
     pub today: CivilDate,
     pub zone: &'a dyn Zone,
 }
@@ -567,52 +797,108 @@ pub struct Plan {
     pub toasts: Vec<Fire>,
     /// Digest items that are still waiting (quiet hours or not yet shown).
     pub pending: Vec<PendingReminder>,
-    /// Digest ready to be shown now; the caller emits one event and clears it.
+    /// Items that became ready this tick; `Some` means show the digest now.
     pub digest: Option<Vec<PendingReminder>>,
+    /// Everything shown and awaiting dismissal, including `digest`.
+    pub shown: Vec<PendingReminder>,
     pub notified: BTreeMap<String, i64>,
+    /// First-seen instant per trigger key in this run.
+    pub seen: BTreeMap<String, i64>,
     pub today_count: u32,
+}
+
+/// Decides which keys survive reconciliation. On a complete page a key lives
+/// only while its trigger is active. On a truncated page (`total > rows`) an
+/// idea missing from the page may still be open, so its keys are kept; ideas
+/// that are on the page are still reconciled (audit #27).
+struct KeyRetention<'a> {
+    active: &'a BTreeSet<String>,
+    page_ids: Option<BTreeSet<&'a str>>,
+}
+
+impl KeyRetention<'_> {
+    fn keeps(&self, key: &str) -> bool {
+        if self.active.contains(key) {
+            return true;
+        }
+        let idea_id = key.split('|').next().unwrap_or_default();
+        self.page_ids
+            .as_ref()
+            .is_some_and(|ids| !ids.contains(idea_id))
+    }
+}
+
+fn sort_dedup(items: &mut Vec<PendingReminder>) {
+    items.sort_by(|left, right| {
+        left.fire_at
+            .cmp(&right.fire_at)
+            .then_with(|| left.key().cmp(&right.key()))
+    });
+    items.dedup_by(|left, right| left.key() == right.key());
+}
+
+/// Whether a due trigger should toast live rather than join the digest.
+/// A trigger observed on time is live. A lead first seen by a running
+/// scheduler (not the launch tick) while its due is still ahead is live too:
+/// the user just created or rescheduled the idea inside its lead window
+/// (audit #24).
+fn is_live(trigger: &Trigger, now: i64, launch_at: i64, newly_seen: bool) -> bool {
+    let on_time = trigger.fire_at >= launch_at && now - trigger.fire_at <= MISSED_GRACE_SECS;
+    let fresh_lead = newly_seen && trigger.kind == TriggerKind::Lead && now < trigger.due_at;
+    on_time || fresh_lead
 }
 
 /// Pure tick planning: no IO, no clock reads, no event emission.
 pub fn plan_tick(input: PlanInput<'_>) -> Plan {
     let mut notified = input.notified.clone();
+    let primed = input.seen.is_some();
+    let mut seen = input.seen.cloned().unwrap_or_default();
     let mut active_keys = BTreeSet::new();
     let mut due_now = Vec::new();
     let mut today_count = 0_u32;
 
     for row in input.rows {
+        if row.due_state(input.now, input.zone) == DueState::None {
+            continue;
+        }
         if row.is_due_on(input.today, input.zone) {
             today_count += 1;
         }
         for trigger in row.triggers(input.zone) {
             let key = trigger.key(&row.idea_id);
             active_keys.insert(key.clone());
+            let newly_seen = primed && !seen.contains_key(&key);
+            seen.entry(key.clone()).or_insert(input.now);
             if trigger.fire_at <= input.now {
-                due_now.push((row, trigger, key));
+                due_now.push((row, trigger, key, newly_seen));
             }
         }
     }
     // Oldest first so the digest preview lists the most overdue item first.
-    due_now.sort_by_key(|(_, trigger, _)| trigger.fire_at);
+    due_now.sort_by_key(|(_, trigger, _, _)| trigger.fire_at);
 
+    let title = |row: &IdeaReminder| {
+        if input.hide_titles {
+            String::new()
+        } else {
+            row.title.clone()
+        }
+    };
     let mut queued = input.pending.to_vec();
     let mut toasts = Vec::new();
-    for (row, trigger, key) in due_now {
+    for (row, trigger, key, newly_seen) in due_now {
         if notified.contains_key(&key) {
             continue;
         }
         notified.insert(key.clone(), input.now);
-        let late =
-            trigger.fire_at < input.launch_at || input.now - trigger.fire_at > MISSED_GRACE_SECS;
-        let entry = PendingReminder {
-            idea_id: row.idea_id.clone(),
-            title: row.title.clone(),
-            due_key: trigger.due_key.clone(),
-            trigger: trigger.kind.as_str().to_string(),
-            fire_at: trigger.fire_at,
-        };
-        if late || input.quiet {
-            queued.push(entry);
+        if input.quiet || !is_live(&trigger, input.now, input.launch_at, newly_seen) {
+            queued.push(PendingReminder {
+                idea_id: row.idea_id.clone(),
+                title: title(row),
+                due_key: trigger.due_key.clone(),
+                trigger: trigger.kind.as_str().to_string(),
+                fire_at: trigger.fire_at,
+            });
         } else {
             toasts.push(Fire {
                 key,
@@ -625,36 +911,40 @@ pub fn plan_tick(input: PlanInput<'_>) -> Plan {
         }
     }
 
+    let retention = KeyRetention {
+        active: &active_keys,
+        page_ids: input
+            .truncated
+            .then(|| input.rows.iter().map(|row| row.idea_id.as_str()).collect()),
+    };
     // Changing the due time resets the key; completing/dropping drops it.
-    notified.retain(|key, _| active_keys.contains(key));
-    // A queued digest entry is only valid while its idea is still open with the
-    // same due: done/dropped and moved due times cancel it before the morning
-    // digest (spec §5.7).
-    queued.retain(|item| {
-        active_keys.contains(&format!(
-            "{}|{}|{}",
-            item.idea_id, item.due_key, item.trigger
-        ))
-    });
+    notified.retain(|key, _| retention.keeps(key));
+    seen.retain(|key, _| retention.keeps(key));
+    // A queued or shown digest entry is only valid while its idea is still
+    // open with the same due: done/dropped and moved due times cancel it
+    // before the morning digest (spec §5.7).
+    queued.retain(|item| retention.keeps(&item.key()));
     // A file written twice (or a crash between save and emit) must not duplicate.
-    queued.sort_by_key(|item| item.fire_at);
-    queued.dedup_by(|left, right| {
-        left.idea_id == right.idea_id
-            && left.due_key == right.due_key
-            && left.trigger == right.trigger
-    });
+    sort_dedup(&mut queued);
+    let mut shown = input.shown.to_vec();
+    shown.retain(|item| retention.keeps(&item.key()));
 
     let digest = if !input.quiet && !queued.is_empty() {
-        Some(std::mem::take(&mut queued))
+        let ready = std::mem::take(&mut queued);
+        shown.extend(ready.iter().cloned());
+        Some(ready)
     } else {
         None
     };
+    sort_dedup(&mut shown);
 
     Plan {
         toasts,
         pending: queued,
         digest,
+        shown,
         notified,
+        seen,
         today_count,
     }
 }
@@ -831,10 +1121,11 @@ pub fn open_ideas(app: &AppHandle, focus: Option<&str>) {
         Some(id) => format!("#/ideas?focus={id}"),
         None => "#/ideas".to_string(),
     };
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = main_window(app) {
         let _ = window.eval(format!("window.location.hash = {hash:?};"));
     }
-    let _ = app.emit(
+    emit_main(
+        app,
         EVENT_FOCUS,
         FocusEvent {
             idea_id: focus.map(str::to_string),
@@ -845,7 +1136,7 @@ pub fn open_ideas(app: &AppHandle, focus: Option<&str>) {
 /// Tray "New idea": open the page with the capture hint.
 pub fn open_new_idea(app: &AppHandle) {
     crate::tray::show_main_window(app);
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = main_window(app) {
         let _ = window.eval("window.location.hash = '#/ideas?new=1';");
     }
 }
@@ -892,9 +1183,34 @@ pub struct ReminderEngine {
     /// In-memory copy of the watermark. It is the source of truth for dedupe,
     /// so a failed disk write cannot re-notify every tick.
     watermark: Mutex<ReminderFile>,
+    /// First-seen instant per trigger key in this run; `None` until the first
+    /// successful tick, which only primes it (audit #24).
+    seen: Mutex<Option<BTreeMap<String, i64>>>,
     save_error: Mutex<Option<String>>,
     snapshot: Mutex<Snapshot>,
     wake: tokio::sync::Notify,
+}
+
+/// Engine-side [`TickEffects`]: native toast or in-app fallback, the digest
+/// event to the main window, and the atomic watermark write.
+struct EngineEffects<'a> {
+    engine: &'a ReminderEngine,
+    settings: &'a ReminderSettings,
+}
+
+impl TickEffects for EngineEffects<'_> {
+    fn deliver(&mut self, fire: &Fire) {
+        self.engine.deliver(fire, self.settings);
+    }
+
+    fn show_digest(&mut self, event: &MissedEvent) {
+        self.engine.remember_missed(event.clone());
+        emit_main(&self.engine.app, EVENT_MISSED, event.clone());
+    }
+
+    fn save(&mut self, file: &ReminderFile) -> AppResult<()> {
+        file.save(&self.engine.path)
+    }
 }
 
 impl ReminderEngine {
@@ -907,6 +1223,11 @@ impl ReminderEngine {
         let notifier: Arc<dyn Notifier> = Arc::new(TauriNotifier { app: app.clone() });
         let path = app_data_dir.join("ideas-reminders.json");
         let watermark = ReminderFile::load(&path);
+        // A digest shown before the last exit stays until it is dismissed.
+        let snapshot = Snapshot {
+            missed: watermark.missed(),
+            ..Snapshot::default()
+        };
         let engine = Arc::new(Self {
             app,
             supervisor,
@@ -915,8 +1236,9 @@ impl ReminderEngine {
             notifier,
             path,
             watermark: Mutex::new(watermark),
+            seen: Mutex::new(None),
             save_error: Mutex::new(None),
-            snapshot: Mutex::new(Snapshot::default()),
+            snapshot: Mutex::new(snapshot),
             wake: tokio::sync::Notify::new(),
         });
         let runner = Arc::clone(&engine);
@@ -950,18 +1272,15 @@ impl ReminderEngine {
                 return;
             }
         };
-        let body = match client
-            .get_json("/v1/ideas?status=open,doing&limit=1000")
-            .await
-        {
+        let body = match client.get_json(IDEAS_POLL_PATH).await {
             Ok(body) => body,
             Err(err) => {
                 self.note_error(&err.to_string());
                 return;
             }
         };
-        let rows = match parse_ideas(&body) {
-            Ok(rows) => rows,
+        let page = match parse_ideas_page(&body) {
+            Ok(page) => page,
             Err(err) => {
                 self.note_error(&err.to_string());
                 return;
@@ -971,55 +1290,40 @@ impl ReminderEngine {
         let now = self.zone.now();
         let local = local_from_epoch(self.zone.as_ref(), now);
         let quiet = settings.reminders.is_quiet(local.minute_of_day());
-        let (notified, pending) = {
-            let file = self.watermark.lock().unwrap();
-            (file.notified.clone(), file.digest.clone())
-        };
+        let hide_titles = settings.reminders.hide_titles;
+        let file = self.watermark.lock().unwrap().clone();
+        let seen = self.seen.lock().unwrap().clone();
         let plan = plan_tick(PlanInput {
             now,
             launch_at,
             quiet,
-            rows: &rows,
-            notified: &notified,
-            pending: &pending,
+            rows: &page.rows,
+            notified: &file.notified,
+            pending: &file.digest,
+            shown: &file.shown_digest,
+            seen: seen.as_ref(),
+            truncated: page.is_truncated(),
+            hide_titles,
             today: local.date,
             zone: self.zone.as_ref(),
         });
-
-        let save_result = {
-            let mut file = self.watermark.lock().unwrap();
-            let changed = file.notified != plan.notified || file.digest != plan.pending;
-            file.version = 1;
-            file.notified = plan.notified.clone();
-            file.digest = plan.pending.clone();
-            // Retry a previously failed write even when nothing changed, so a
-            // recovered disk catches up; the in-memory state already prevents
-            // duplicate notifications.
-            let retry = self.save_error.lock().unwrap().is_some();
-            if changed || retry {
-                Some(file.save(&self.path))
-            } else {
-                None
-            }
-        };
-        match save_result {
-            Some(Ok(())) => self.clear_save_error(),
-            Some(Err(err)) => self.record_save_error(&err.to_string()),
-            None => {}
-        }
+        *self.seen.lock().unwrap() = Some(plan.seen.clone());
 
         self.clear_error();
         self.publish_counts(plan.today_count);
 
-        for fire in &plan.toasts {
-            self.deliver(fire, &settings.reminders);
-        }
-        if let Some(items) = plan.digest {
-            let event = missed_event(&items);
-            if event.count > 0 {
-                self.remember_missed(event.clone());
-                let _ = self.app.emit(EVENT_MISSED, event);
-            }
+        // Retry a previously failed write even when nothing changed, so a
+        // recovered disk catches up; the in-memory state already prevents
+        // duplicate notifications.
+        let retry = self.save_error.lock().unwrap().is_some();
+        let mut effects = EngineEffects {
+            engine: self,
+            settings: &settings.reminders,
+        };
+        match commit_tick(&self.watermark, &plan, hide_titles, retry, &mut effects) {
+            Some(Ok(())) => self.clear_save_error(),
+            Some(Err(err)) => self.record_save_error(&err.to_string()),
+            None => {}
         }
     }
 
@@ -1049,7 +1353,8 @@ impl ReminderEngine {
             Delivery::Native => self.clear_delivery_error(),
             Delivery::InApp(reason) => {
                 self.record_delivery_error(&reason);
-                let _ = self.app.emit(
+                emit_main(
+                    &self.app,
                     EVENT_IN_APP,
                     InAppReminder {
                         idea_id: Some(fire.idea_id.clone()),
@@ -1085,8 +1390,20 @@ impl ReminderEngine {
         Ok(self.status())
     }
 
+    /// Clears the digest banner and its persisted copy (audit #6).
     pub fn dismiss_digest(&self) {
         self.snapshot.lock().unwrap().missed = None;
+        let file = {
+            let mut file = self.watermark.lock().unwrap();
+            if !file.dismiss_digest() {
+                return;
+            }
+            file.clone()
+        };
+        match file.save(&self.path) {
+            Ok(()) => self.clear_save_error(),
+            Err(err) => self.record_save_error(&err.to_string()),
+        }
     }
 
     pub fn today_count(&self) -> u32 {
@@ -1284,6 +1601,10 @@ mod tests {
             rows,
             notified: &BTreeMap::new(),
             pending: &[],
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today: local.date,
             zone,
         })
@@ -1424,6 +1745,10 @@ mod tests {
             rows: &rows,
             notified: &BTreeMap::new(),
             pending: &[],
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today: local.date,
             zone: &zone,
         });
@@ -1439,6 +1764,10 @@ mod tests {
             rows: &rows,
             notified: &plan.notified,
             pending: &plan.pending,
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today: local.date,
             zone: &zone,
         });
@@ -1510,6 +1839,10 @@ mod tests {
             rows: &rows,
             notified: &BTreeMap::new(),
             pending: &pending,
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today,
             zone: &zone,
         });
@@ -1524,6 +1857,10 @@ mod tests {
             rows: &rows,
             notified: &BTreeMap::new(),
             pending: &pending,
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today,
             zone: &zone,
         });
@@ -1545,6 +1882,10 @@ mod tests {
             rows: &rows,
             notified: &BTreeMap::new(),
             pending: &[],
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today: local_from_epoch(&zone, evening).date,
             zone: &zone,
         });
@@ -1561,6 +1902,10 @@ mod tests {
             rows: &rows,
             notified: &evening_plan.notified,
             pending: &evening_plan.pending,
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today: local_from_epoch(&zone, morning).date,
             zone: &zone,
         });
@@ -1612,6 +1957,10 @@ mod tests {
             rows: &rows,
             notified: &plan.notified,
             pending: &plan.pending,
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today: local_from_epoch(&zone, now).date,
             zone: &zone,
         });
@@ -1638,6 +1987,10 @@ mod tests {
             rows: &[row("idea-h", Some("2026-11-27T12:30:00Z"), None)],
             notified: &first.notified,
             pending: &[],
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today: local_from_epoch(&zone, now).date,
             zone: &zone,
         });
@@ -1657,6 +2010,10 @@ mod tests {
             rows: &[done],
             notified: &first.notified,
             pending: &[],
+            shown: &[],
+            seen: None,
+            truncated: false,
+            hide_titles: false,
             today: local_from_epoch(&zone, now).date,
             zone: &zone,
         });
@@ -1870,5 +2227,513 @@ mod tests {
         assert_eq!(value["deliveryError"], "toast failed");
         assert_eq!(value["todayCount"], 2);
         assert!(value.get("openCount").is_none());
+    }
+
+    // -- Task 14: audit #6, #7, #24, #25, #27, P3 titles, due-state contract --
+
+    fn pending_entry(id: &str, title: &str) -> PendingReminder {
+        PendingReminder {
+            idea_id: id.to_string(),
+            title: title.to_string(),
+            due_key: "2026-11-27T09:00:00Z".to_string(),
+            trigger: "due".to_string(),
+            fire_at: epoch(2026, 11, 27, 9, 0),
+        }
+    }
+
+    struct Tick<'a> {
+        now: i64,
+        launch_at: i64,
+        quiet: bool,
+        rows: &'a [IdeaReminder],
+        file: &'a ReminderFile,
+        seen: Option<&'a BTreeMap<String, i64>>,
+        truncated: bool,
+        hide_titles: bool,
+    }
+
+    fn run_tick(tick: Tick<'_>, zone: &dyn Zone) -> Plan {
+        plan_tick(PlanInput {
+            now: tick.now,
+            launch_at: tick.launch_at,
+            quiet: tick.quiet,
+            rows: tick.rows,
+            notified: &tick.file.notified,
+            pending: &tick.file.digest,
+            shown: &tick.file.shown_digest,
+            seen: tick.seen,
+            truncated: tick.truncated,
+            hide_titles: tick.hide_titles,
+            today: local_from_epoch(zone, tick.now).date,
+            zone,
+        })
+    }
+
+    #[derive(Default)]
+    struct RecordingEffects {
+        log: Vec<String>,
+        path: Option<PathBuf>,
+    }
+
+    impl TickEffects for RecordingEffects {
+        fn deliver(&mut self, fire: &Fire) {
+            self.log.push(format!("deliver {}", fire.key));
+        }
+
+        fn show_digest(&mut self, event: &MissedEvent) {
+            self.log.push(format!("digest {}", event.count));
+        }
+
+        fn save(&mut self, file: &ReminderFile) -> AppResult<()> {
+            self.log.push("save".to_string());
+            match &self.path {
+                Some(path) => file.save(path),
+                None => Ok(()),
+            }
+        }
+    }
+
+    #[test]
+    fn reminder_poll_skips_the_problem_scan() {
+        assert!(IDEAS_POLL_PATH.starts_with("/v1/ideas?"));
+        assert!(IDEAS_POLL_PATH.contains("problems=false"));
+        assert!(IDEAS_POLL_PATH.contains("status=open,doing"));
+        assert!(crate::api::path::validate_path(IDEAS_POLL_PATH).is_ok());
+    }
+
+    #[test]
+    fn parse_ideas_page_reads_the_engine_total() {
+        let body = serde_json::json!({
+            "ideas": [{"id": "idea-a", "status": "open"}],
+            "total": 1500
+        });
+        let page = parse_ideas_page(&body).unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.total, 1500);
+        // An engine without `total` is read as an untruncated page.
+        let page = parse_ideas_page(&serde_json::json!({"ideas": []})).unwrap();
+        assert_eq!(page.total, 0);
+    }
+
+    #[test]
+    fn digest_survives_restart_until_dismissed() {
+        let zone = FixedZone { offset: 0 };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ideas-reminders.json");
+        let now = epoch(2026, 11, 27, 12, 0);
+        let rows = vec![row("idea-a", Some("2026-11-27T09:00:00Z"), None)];
+
+        // Launch tick: the 09:00 due was missed while the app was closed.
+        let watermark = Mutex::new(ReminderFile::default());
+        let plan = run_tick(
+            Tick {
+                now,
+                launch_at: now,
+                quiet: false,
+                rows: &rows,
+                file: &ReminderFile::default(),
+                seen: None,
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        assert_eq!(plan.digest.as_ref().map(Vec::len), Some(1));
+        let mut effects = RecordingEffects {
+            path: Some(path.clone()),
+            ..RecordingEffects::default()
+        };
+        commit_tick(&watermark, &plan, false, false, &mut effects)
+            .expect("saved")
+            .unwrap();
+
+        // Restart before the banner was dismissed: the digest is still there.
+        let restarted = ReminderFile::load(&path);
+        let missed = restarted.missed().expect("digest survives a restart");
+        assert_eq!(missed.count, 1);
+        assert_eq!(missed.items[0].id, "idea-a");
+
+        // A later tick with nothing new keeps it until dismissal.
+        let later = run_tick(
+            Tick {
+                now: now + 30,
+                launch_at: now + 10,
+                quiet: false,
+                rows: &rows,
+                file: &restarted,
+                seen: None,
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        assert!(later.digest.is_none());
+        assert_eq!(later.shown.len(), 1);
+        let watermark = Mutex::new(restarted);
+        let mut effects = RecordingEffects {
+            path: Some(path.clone()),
+            ..RecordingEffects::default()
+        };
+        commit_tick(&watermark, &later, false, false, &mut effects);
+        assert!(ReminderFile::load(&path).missed().is_some());
+
+        // Dismiss clears it on disk.
+        let mut file = watermark.lock().unwrap().clone();
+        file.dismiss_digest();
+        file.save(&path).unwrap();
+        let after = ReminderFile::load(&path);
+        assert!(after.missed().is_none());
+        assert!(after.shown_digest.is_empty());
+        // The notified key stays, so dismissing never re-fires the reminder.
+        assert!(after
+            .notified
+            .contains_key("idea-a|2026-11-27T09:00:00Z|due"));
+    }
+
+    #[test]
+    fn deliver_before_watermark_save() {
+        let zone = FixedZone { offset: 0 };
+        let now = epoch(2026, 11, 27, 12, 0);
+        let rows = vec![
+            row("idea-live", Some("2026-11-27T12:00:00Z"), None),
+            row("idea-old", Some("2026-11-27T09:00:00Z"), None),
+        ];
+        let plan = run_tick(
+            Tick {
+                now,
+                launch_at: now - 7200,
+                quiet: false,
+                rows: &rows,
+                file: &ReminderFile::default(),
+                seen: Some(&BTreeMap::new()),
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        let watermark = Mutex::new(ReminderFile::default());
+        let mut effects = RecordingEffects::default();
+        commit_tick(&watermark, &plan, false, false, &mut effects)
+            .expect("saved")
+            .unwrap();
+        assert_eq!(
+            effects.log,
+            vec![
+                "deliver idea-live|2026-11-27T12:00:00Z|due".to_string(),
+                "digest 1".to_string(),
+                "save".to_string(),
+            ]
+        );
+        // The in-memory watermark is updated before delivery, so a concurrent
+        // tick cannot fire the same key twice.
+        assert!(watermark
+            .lock()
+            .unwrap()
+            .notified
+            .contains_key("idea-live|2026-11-27T12:00:00Z|due"));
+    }
+
+    #[test]
+    fn lead_added_inside_window_is_a_live_toast_not_a_digest() {
+        let zone = FixedZone { offset: 0 };
+        let launch_at = epoch(2026, 11, 27, 8, 0);
+        let first = epoch(2026, 11, 27, 11, 58);
+        // The app is running and has polled before; the idea does not exist yet.
+        let primed = run_tick(
+            Tick {
+                now: first,
+                launch_at,
+                quiet: false,
+                rows: &[],
+                file: &ReminderFile::default(),
+                seen: None,
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+
+        // The user adds an idea due 12:05 with the default 10 min lead; by the
+        // next tick (12:03:30) the lead instant (11:55) is minutes in the past.
+        let now = first + 30 + 60 * 5;
+        let mut idea = row("idea-new", Some("2026-11-27T12:05:00Z"), None);
+        idea.remind_before_minutes = Some(10);
+        let rows = vec![idea];
+        let plan = run_tick(
+            Tick {
+                now,
+                launch_at,
+                quiet: false,
+                rows: &rows,
+                file: &ReminderFile::default(),
+                seen: Some(&primed.seen),
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        assert_eq!(plan.toasts.len(), 1, "a live lead toast");
+        assert_eq!(plan.toasts[0].trigger, "lead");
+        assert!(plan.digest.is_none(), "not a missed digest");
+        assert!(plan.pending.is_empty());
+
+        // The same idea observed for the first time on the launch tick was
+        // created while the app was closed: its lead is missed, not live.
+        let at_launch = run_tick(
+            Tick {
+                now,
+                launch_at: now,
+                quiet: false,
+                rows: &rows,
+                file: &ReminderFile::default(),
+                seen: None,
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        assert!(at_launch.toasts.is_empty());
+        assert_eq!(at_launch.digest.map(|items| items.len()), Some(1));
+
+        // A lead first seen after its due instant passed is not live either.
+        let past_due = epoch(2026, 11, 27, 12, 10);
+        let late = run_tick(
+            Tick {
+                now: past_due,
+                launch_at,
+                quiet: false,
+                rows: &rows,
+                file: &ReminderFile::default(),
+                seen: Some(&primed.seen),
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        assert!(late.toasts.iter().all(|fire| fire.trigger != "lead"));
+    }
+
+    #[test]
+    fn truncated_page_keeps_existing_keys() {
+        let zone = FixedZone { offset: 0 };
+        let now = epoch(2026, 11, 27, 12, 0);
+        let mut file = ReminderFile::default();
+        file.notified.insert(
+            "idea-off-page|2026-11-27T09:00:00Z|due".to_string(),
+            now - 3600,
+        );
+        file.notified.insert(
+            "idea-on-page|2026-11-27T09:00:00Z|due".to_string(),
+            now - 3600,
+        );
+        file.digest.push(pending_entry("idea-off-page", "Off"));
+        // idea-on-page moved its due, so its old key is stale even when the
+        // page is truncated.
+        let rows = vec![row("idea-on-page", Some("2026-11-28T09:00:00Z"), None)];
+
+        let truncated = run_tick(
+            Tick {
+                now,
+                launch_at: now - 7200,
+                quiet: true,
+                rows: &rows,
+                file: &file,
+                seen: Some(&BTreeMap::new()),
+                truncated: true,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        assert!(truncated
+            .notified
+            .contains_key("idea-off-page|2026-11-27T09:00:00Z|due"));
+        assert!(!truncated
+            .notified
+            .contains_key("idea-on-page|2026-11-27T09:00:00Z|due"));
+        assert_eq!(truncated.pending.len(), 1);
+
+        // A complete page still drops keys of ideas that left it.
+        let complete = run_tick(
+            Tick {
+                now,
+                launch_at: now - 7200,
+                quiet: true,
+                rows: &rows,
+                file: &file,
+                seen: Some(&BTreeMap::new()),
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        assert!(complete.notified.is_empty());
+        assert!(complete.pending.is_empty());
+    }
+
+    #[test]
+    fn hide_titles_watermark_has_no_titles() {
+        let zone = FixedZone { offset: 0 };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ideas-reminders.json");
+        let now = epoch(2026, 11, 27, 23, 0);
+        let mut secret = row("idea-a", Some("2026-11-27T23:00:00Z"), None);
+        secret.title = "Secret plan alpha".to_string();
+        let mut missed = row("idea-b", Some("2026-11-27T20:00:00Z"), None);
+        missed.title = "Secret plan beta".to_string();
+        let rows = vec![secret, missed];
+
+        // A file written before hide_titles was enabled.
+        let mut old = ReminderFile::default();
+        old.digest.push(PendingReminder {
+            due_key: "2026-11-27T20:00:00Z".to_string(),
+            fire_at: epoch(2026, 11, 27, 20, 0),
+            ..pending_entry("idea-b", "Secret plan gamma")
+        });
+
+        let quiet = run_tick(
+            Tick {
+                now,
+                launch_at: now - 7200,
+                quiet: true,
+                rows: &rows,
+                file: &old,
+                seen: Some(&BTreeMap::new()),
+                truncated: false,
+                hide_titles: true,
+            },
+            &zone,
+        );
+        let watermark = Mutex::new(old);
+        let mut effects = RecordingEffects {
+            path: Some(path.clone()),
+            ..RecordingEffects::default()
+        };
+        commit_tick(&watermark, &quiet, true, false, &mut effects)
+            .expect("saved")
+            .unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("Secret plan"), "{raw}");
+        assert!(!raw.contains("\"title\""), "{raw}");
+        assert!(raw.contains("idea-a"), "{raw}");
+        assert!(raw.contains("idea-b"), "{raw}");
+    }
+
+    /// Test zone for the fixture's IANA names. Minsk has no DST (+03:00); New
+    /// York follows the US rule (second Sunday of March 02:00 EST to the first
+    /// Sunday of November 02:00 EDT). The repo has no tz database crate.
+    struct FixtureZone {
+        tz: String,
+    }
+
+    fn nth_sunday(year: i64, month: u32, nth: i64) -> i64 {
+        let first = days_from_civil(year, month, 1);
+        // 1970-01-01 was a Thursday: (days + 4) mod 7 == 0 is a Sunday.
+        let to_sunday = (7 - (first + 4).rem_euclid(7)) % 7;
+        first + to_sunday + 7 * (nth - 1)
+    }
+
+    impl Zone for FixtureZone {
+        fn now(&self) -> i64 {
+            0
+        }
+
+        fn offset_at(&self, epoch: i64) -> i32 {
+            match self.tz.as_str() {
+                "Europe/Minsk" => 3 * 3600,
+                "America/New_York" => {
+                    let year = civil_from_days(epoch.div_euclid(SECONDS_PER_DAY)).year;
+                    let start = nth_sunday(year, 3, 2) * SECONDS_PER_DAY + 7 * 3600;
+                    let end = nth_sunday(year, 11, 1) * SECONDS_PER_DAY + 6 * 3600;
+                    if epoch >= start && epoch < end {
+                        -4 * 3600
+                    } else {
+                        -5 * 3600
+                    }
+                }
+                other => panic!("fixture zone {other} is not modelled"),
+            }
+        }
+    }
+
+    #[test]
+    fn fixture_zone_matches_the_2026_new_york_transitions() {
+        let zone = FixtureZone {
+            tz: "America/New_York".to_string(),
+        };
+        let spring = parse_rfc3339("2026-03-08T07:00:00Z").unwrap();
+        assert_eq!(zone.offset_at(spring - 1), -5 * 3600);
+        assert_eq!(zone.offset_at(spring), -4 * 3600);
+        let fall = parse_rfc3339("2026-11-01T06:00:00Z").unwrap();
+        assert_eq!(zone.offset_at(fall - 1), -4 * 3600);
+        assert_eq!(zone.offset_at(fall), -5 * 3600);
+    }
+
+    #[test]
+    fn due_state_matches_engine_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../src/entities/ideas/model/__fixtures__/idea-due-state.v1.json"
+        ))
+        .expect("fixture is JSON");
+        let cases = fixture.as_array().expect("fixture is an array");
+        assert!(!cases.is_empty());
+        let text = |case: &serde_json::Value, key: &str| {
+            case.get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        };
+        let mut failures = Vec::new();
+        for case in cases {
+            let name = text(case, "name").expect("name");
+            let zone = FixtureZone {
+                tz: text(case, "tz").expect("tz"),
+            };
+            let now = parse_rfc3339(&text(case, "now").expect("now")).expect("now parses");
+            let status = text(case, "status").expect("status");
+            let due_at = text(case, "due_at");
+            let due_date = text(case, "due_date");
+            let want = text(case, "want").expect("want");
+            let got = due_state(&status, due_at.as_deref(), due_date.as_deref(), now, &zone);
+            if got.as_str() != want {
+                failures.push(format!("{name}: want {want}, got {}", got.as_str()));
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn a_dismissal_during_planning_stays_dismissed() {
+        let zone = FixedZone { offset: 0 };
+        let now = epoch(2026, 11, 27, 12, 0);
+        let rows = vec![row("idea-a", Some("2026-11-27T09:00:00Z"), None)];
+        let mut file = ReminderFile::default();
+        file.notified
+            .insert("idea-a|2026-11-27T09:00:00Z|due".to_string(), now - 60);
+        file.shown_digest.push(pending_entry("idea-a", "A"));
+        // The tick plans from a snapshot that still shows the digest...
+        let plan = run_tick(
+            Tick {
+                now,
+                launch_at: now - 600,
+                quiet: false,
+                rows: &rows,
+                file: &file,
+                seen: Some(&BTreeMap::new()),
+                truncated: false,
+                hide_titles: false,
+            },
+            &zone,
+        );
+        assert_eq!(plan.shown.len(), 1);
+        // ...while the user dismisses it before the plan is applied.
+        file.dismiss_digest();
+        let watermark = Mutex::new(file);
+        commit_tick(
+            &watermark,
+            &plan,
+            false,
+            false,
+            &mut RecordingEffects::default(),
+        );
+        assert!(watermark.lock().unwrap().missed().is_none());
     }
 }

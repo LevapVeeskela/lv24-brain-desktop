@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::error::AppResult;
@@ -52,7 +52,7 @@ fn remember(app: &AppHandle, urls: Vec<String>) {
         .lock()
         .unwrap()
         .extend(urls.clone());
-    let _ = app.emit("oauth-callback", &urls);
+    crate::windows::emit_main(app, "oauth-callback", &urls);
     crate::tray::show_main_window(app);
 }
 

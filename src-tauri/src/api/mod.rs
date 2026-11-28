@@ -1,4 +1,5 @@
 mod client;
+pub mod guard;
 pub mod path;
 pub mod sse;
 
@@ -9,10 +10,11 @@ use std::sync::{Arc, Mutex};
 use futures_util::StreamExt;
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::engine::Supervisor;
 use crate::error::{AppError, AppResult};
+use crate::windows::emit_main;
 
 pub use client::{ApiClient, ApiResponse, HttpClients};
 
@@ -45,15 +47,19 @@ struct RunLogEnd {
     error: Option<String>,
 }
 
+/// `window` is injected by Tauri from the IPC origin; its label decides the
+/// route allowlist (see [`guard::authorize`]). The payload cannot name it.
 #[tauri::command]
 pub async fn api_request(
     app: AppHandle,
+    window: WebviewWindow,
     method: String,
     path: String,
     body: Option<String>,
 ) -> Result<ApiResponse, String> {
     let method = path::validate_method(&method).map_err(|err| err.to_string())?;
     let path = path::validate_path(&path).map_err(|err| err.to_string())?;
+    guard::authorize(window.label(), method, &path).map_err(|err| err.to_string())?;
     if body.as_ref().is_some_and(|body| body.len() > 1024 * 1024) {
         return Err("request body exceeds the desktop proxy limit".to_string());
     }
@@ -96,7 +102,7 @@ pub async fn run_log_open(
                 error: Some(err.to_string()),
             },
         };
-        let _ = app_handle.emit("run-log-end", payload);
+        emit_main(&app_handle, "run-log-end", payload);
     });
     streams.lock().unwrap().insert(stream_id.clone(), task);
     Ok(stream_id)
@@ -131,7 +137,7 @@ async fn stream_run_log(
                 event: frame.event,
                 data: frame.data,
             };
-            app.emit("run-log", event)
+            app.emit_to(crate::windows::MAIN_WINDOW, "run-log", event)
                 .map_err(|err| AppError::Message(format!("cannot emit run log: {err}")))?;
         }
     }

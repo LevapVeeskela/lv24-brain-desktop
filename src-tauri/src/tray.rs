@@ -117,7 +117,7 @@ fn today_count(app: &AppHandle) -> u32 {
 }
 
 pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = crate::windows::main_window(app) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();

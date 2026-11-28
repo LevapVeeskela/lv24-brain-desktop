@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 
@@ -159,7 +159,8 @@ where
                     buffer.push('\n');
                 }
             }
-            let _ = app.emit(
+            crate::windows::emit_main(
+                &app,
                 "connection-auth",
                 AuthLine {
                     connection_id: connection_id.clone(),

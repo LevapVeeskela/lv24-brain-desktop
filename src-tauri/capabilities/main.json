@@ -1,0 +1,32 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Main desktop window: the full shell, every app command and notifications",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "notification:default",
+    "allow-shell-status",
+    "allow-ui-ready",
+    "allow-engine-start",
+    "allow-engine-pause",
+    "allow-engine-sync-all",
+    "allow-engine-providers",
+    "allow-engine-secrets",
+    "allow-engine-connection-auth",
+    "allow-autostart-set",
+    "allow-update-check",
+    "allow-update-install",
+    "allow-app-quit",
+    "allow-open-external",
+    "allow-api-request",
+    "allow-run-log-open",
+    "allow-run-log-close",
+    "allow-reminders-settings-get",
+    "allow-reminders-settings-set",
+    "allow-reminders-dismiss-digest",
+    "allow-ideas-test-notification",
+    "allow-deep-link-take",
+    "allow-notes-window-open"
+  ]
+}

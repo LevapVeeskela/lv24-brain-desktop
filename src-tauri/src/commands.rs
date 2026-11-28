@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::autostart::{self, AutostartStatus};
@@ -52,7 +52,7 @@ pub fn supervisor(app: &AppHandle) -> Arc<Supervisor> {
 
 pub fn report_error(app: &AppHandle, message: String) {
     log::warn!("{message}");
-    let _ = app.emit("shell-error", message);
+    crate::windows::emit_main(app, "shell-error", message);
 }
 
 fn make_status(app: &AppHandle) -> ShellStatus {
@@ -224,7 +224,11 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
         .download(
             move |chunk, total| {
                 downloaded = downloaded.saturating_add(chunk as u64);
-                let _ = handle.emit("update-progress", UpdateProgress { downloaded, total });
+                crate::windows::emit_main(
+                    &handle,
+                    "update-progress",
+                    UpdateProgress { downloaded, total },
+                );
             },
             || {},
         )

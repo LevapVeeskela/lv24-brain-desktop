@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "notes",
+  "description": "Notes window: memos through api_request (route guard: /v1/memos*, GET /v1/ideas/{id}, GET /v1/projects) and its window commands only",
+  "windows": ["notes"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:default",
+    "allow-api-request",
+    "allow-ui-ready",
+    "allow-notes-window-open",
+    "allow-notes-window-set-always-on-top",
+    "allow-notes-window-hide",
+    "allow-capture-window-hide"
+  ]
+}

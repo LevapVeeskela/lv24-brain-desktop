@@ -10,6 +10,7 @@ mod reminders;
 mod settings;
 mod tray;
 mod watchdog;
+mod windows;
 
 use std::sync::Arc;
 

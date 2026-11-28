@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
@@ -690,7 +690,7 @@ impl Supervisor {
         };
         if changed {
             crate::tray::refresh(&self.inner.app, &next);
-            let _ = self.inner.app.emit("engine-status", &next);
+            crate::windows::emit_main(&self.inner.app, "engine-status", &next);
         }
     }
 }
