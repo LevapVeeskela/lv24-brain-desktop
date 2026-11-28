@@ -30,30 +30,34 @@ pub const DEFAULT_SIZE: (f64, f64) = (420.0, 520.0);
 pub const MIN_SIZE: (f64, f64) = (320.0, 360.0);
 pub const MAX_CONTEXT_LEN: usize = 200;
 const MAX_ID_LEN: usize = 128;
+/// Engine rule for project ids (`fsstore` `validProjectID`).
+const MAX_PROJECT_ID_LEN: usize = 100;
 const GEOMETRY_DEBOUNCE: Duration = Duration::from_millis(500);
 
 /// Validates a notes context such as `idea:idea-2026-11-28-x-01J…`.
 ///
 /// Allowed: `idea:<idea-…>`, `memo:<memo-…>`, `record:<kind>-<…>` and
-/// `project:<id>`. Ids are ASCII letters, digits, `-` and `_`, at most 128
-/// characters; the whole value at most [`MAX_CONTEXT_LEN`]. Anything else is
-/// rejected so the value can never smuggle a path or markup into the page.
+/// `project:<id>`. Idea, memo and record ids are ASCII letters, digits, `-`
+/// and `_`, at most 128 characters. Project ids follow the engine rule:
+/// `[A-Za-z0-9._-]`, at most 100 bytes, no `..`. The whole value is at most
+/// [`MAX_CONTEXT_LEN`]. Anything else is rejected so the value can never
+/// smuggle a path or markup into the page.
 pub fn validate_context(raw: &str) -> AppResult<String> {
     let invalid = || AppError::Message("invalid notes context".to_string());
     if raw.len() > MAX_CONTEXT_LEN {
         return Err(invalid());
     }
     let (kind, id) = raw.split_once(':').ok_or_else(invalid)?;
-    if id.is_empty() || id.len() > MAX_ID_LEN || !id.bytes().all(is_id_byte) {
-        return Err(invalid());
-    }
     let shaped = match kind {
-        "idea" => has_kind_prefix(id, "idea"),
-        "memo" => has_kind_prefix(id, "memo"),
-        "record" => id
-            .split_once('-')
-            .is_some_and(|(kind, rest)| is_record_kind(kind) && !rest.is_empty()),
-        "project" => true,
+        "idea" => is_record_id(id) && has_kind_prefix(id, "idea"),
+        "memo" => is_record_id(id) && has_kind_prefix(id, "memo"),
+        "record" => {
+            is_record_id(id)
+                && id
+                    .split_once('-')
+                    .is_some_and(|(kind, rest)| is_record_kind(kind) && !rest.is_empty())
+        }
+        "project" => is_project_id(id),
         _ => false,
     };
     if shaped {
@@ -61,6 +65,17 @@ pub fn validate_context(raw: &str) -> AppResult<String> {
     } else {
         Err(invalid())
     }
+}
+
+fn is_record_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_ID_LEN && id.bytes().all(is_id_byte)
+}
+
+fn is_project_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_PROJECT_ID_LEN
+        && !id.contains("..")
+        && id.bytes().all(|byte| is_id_byte(byte) || byte == b'.')
 }
 
 fn is_id_byte(byte: u8) -> bool {
@@ -295,8 +310,9 @@ pub fn hide<R: Runtime>(app: &AppHandle<R>) -> AppResult<()> {
 /// Called on `Moved` / `Resized` of the notes window: records the geometry
 /// and saves it once the window has been still for [`GEOMETRY_DEBOUNCE`].
 pub fn track_geometry<R: Runtime>(window: &Window<R>) {
-    if window.is_minimized().unwrap_or(false) {
-        // Windows reports a minimized window at (-32000, -32000).
+    if window.is_minimized().unwrap_or(false) || window.is_maximized().unwrap_or(false) {
+        // Windows reports a minimized window at (-32000, -32000); a maximized
+        // one would overwrite the normal placement the user expects back.
         return;
     }
     let (Ok(position), Ok(size)) = (window.outer_position(), window.inner_size()) else {
@@ -499,6 +515,8 @@ mod tests {
             "record:decision-01J",
             "project:lv24-brain",
             "project:lkk",
+            "project:a.b",
+            "project:lv24.by_site-2",
         ] {
             assert_eq!(validate_context(value).unwrap(), value, "{value}");
         }
@@ -508,6 +526,7 @@ mod tests {
     fn context_validation_rejects_everything_else() {
         let long_id = format!("idea:idea-{}", "a".repeat(MAX_ID_LEN));
         let too_long = format!("project:{}", "a".repeat(MAX_CONTEXT_LEN));
+        let long_project = format!("project:{}", "a".repeat(MAX_PROJECT_ID_LEN + 1));
         for value in [
             "",
             "idea",
@@ -535,8 +554,14 @@ mod tests {
             "idea:idea-1\n",
             "idea:idea-<script>",
             "idea:idea-ü",
-            "project:a.b",
+            "project:a..b",
+            "project:..",
+            "project:a/b",
+            "project:a b",
+            "record:note-a.b",
+            "idea:idea-a.b",
             long_id.as_str(),
+            long_project.as_str(),
             too_long.as_str(),
         ] {
             assert!(validate_context(value).is_err(), "{value:?}");

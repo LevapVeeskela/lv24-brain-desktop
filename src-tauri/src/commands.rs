@@ -269,6 +269,8 @@ pub fn app_quit(app: AppHandle) {
 
 pub fn request_quit(app: AppHandle) {
     lifecycle::record(&app, Event::ShutdownRequested, None);
+    // Save a still-debounced notes window move before the app goes away.
+    crate::notes_window::flush_geometry(&app);
     let supervisor = supervisor(&app);
     tauri::async_runtime::spawn(async move {
         if supervisor.shutdown().await {

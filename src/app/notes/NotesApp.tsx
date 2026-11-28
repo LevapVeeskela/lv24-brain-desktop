@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
-import { notesWindowApi } from "@/features/notes-window";
+import { notesContextInbox, notesWindowApi } from "@/features/notes-window";
 import {
   I18nProvider,
   LOCALE_STORAGE_KEY,
@@ -40,7 +40,7 @@ export function NotesApp() {
       <FeedbackProvider>
         <HashRouter>
           <Routes>
-            <Route path="notes" element={<NotesShell api={notesWindowApi} />} />
+            <Route path="notes" element={<NotesShell api={notesWindowApi} inbox={notesContextInbox} />} />
             <Route path="*" element={<Navigate to="/notes" replace />} />
           </Routes>
         </HashRouter>
