@@ -72,6 +72,8 @@ pub fn run() {
             reminders::reminders_settings_get,
             reminders::reminders_settings_set,
             reminders::reminders_dismiss_digest,
+            reminders::reminders_fallbacks_get,
+            reminders::reminders_fallback_dismiss,
             reminders::ideas_test_notification,
             deep_link::deep_link_take,
             notes_window::notes_window_open,

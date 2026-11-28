@@ -9,6 +9,9 @@
  * /scripts/design-preview.html?window=notes&locale=ru&ctx=idea:idea-fixture-long-title-01jcs0000000000000000000
  * Quick capture (1.9 task 21): `window=capture`, optionally `capture=fail`
  * (the POST fails) or `capture=conflict` (Settings reports a taken shortcut).
+ * Reminder actions (1.9 task 22): `reminders=fallback` shows the in-app
+ * fallback banners (a timed and an all-day idea); `reminders=hidden` does the
+ * same with hideTitles on. Done opens #/ideas?focus=<id>&confirm=done.
  */
 import ReactDOM from "react-dom/client";
 import { emit } from "@tauri-apps/api/event";
@@ -193,9 +196,10 @@ crowdedTitles.forEach((title, index) => {
     source: { type: "manual" }, createdAt: ideaStamp, updatedAt: ideaStamp,
   });
 });
+const fixtureIdeas = state === "empty" ? [] : [...fakeIdeas(ideasNow), ...extraIdeas];
 const ideasSource = createFakeIdeasSource({
   now: () => new Date(),
-  ideas: state === "empty" ? [] : [...fakeIdeas(ideasNow), ...extraIdeas],
+  ideas: fixtureIdeas,
   problems: state === "empty" ? [] : FAKE_IDEA_PROBLEMS,
 });
 
@@ -400,12 +404,28 @@ async function memosApi(method: string, path: string, search: URLSearchParams, r
   return null;
 }
 
+const remindersScenario = query.get("reminders");
+const hideReminderTitles = remindersScenario === "hidden";
 const reminderStatus = {
-  settings: { remindersEnabled: true, defaultLeadMinutes: 10, quietHoursStart: "22:00", quietHoursEnd: "08:00", hideTitles: false, notifySound: true },
-  permission: "granted",
+  settings: { remindersEnabled: true, defaultLeadMinutes: 10, quietHoursStart: "22:00", quietHoursEnd: "08:00", hideTitles: hideReminderTitles, notifySound: true },
+  permission: remindersScenario ? "denied" : "granted",
   missed: null,
   deliveryError: null,
 };
+
+/** Fallback banners Rust would keep for refused toasts (task 22, audit #26). */
+let reminderFallbacks = remindersScenario === "fallback" || hideReminderTitles
+  ? ["calendar-dark-theme", "insurance"]
+      .map((slug) => fixtureIdeas.find((idea) => idea.id.includes(`-${slug}-`)))
+      .filter((idea): idea is Idea => Boolean(idea))
+      .map((idea) => ({
+        key: `${idea.id}|${idea.dueAt ?? idea.dueDate ?? ""}|due`,
+        ideaId: idea.id,
+        title: hideReminderTitles ? null : idea.title,
+        trigger: "due",
+        allDay: Boolean(idea.dueDate) && !idea.dueAt,
+      }))
+  : [];
 
 function response(body: unknown, status = 200) {
   return { status, contentType: "application/json", body: JSON.stringify(body) };
@@ -517,6 +537,10 @@ mockIPC(async (command, payload) => {
       reminderStatus.settings = { ...reminderStatus.settings, ...(args.settings as object) };
       return structuredClone(reminderStatus);
     case "reminders_dismiss_digest": return undefined;
+    case "reminders_fallbacks_get": return structuredClone(reminderFallbacks);
+    case "reminders_fallback_dismiss":
+      reminderFallbacks = reminderFallbacks.filter((entry) => entry.key !== args.key);
+      return undefined;
     case "notes_window_take_context": {
       const context = pendingNotesContext;
       pendingNotesContext = null;

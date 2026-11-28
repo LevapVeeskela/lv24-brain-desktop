@@ -222,6 +222,29 @@ describe("IdeasPage", () => {
     expect(html).toContain(`data-idea-id="${target.id}"`);
   });
 
+  it("asks before marking done from a reminder and leaves the idea open", () => {
+    const { ideas, projects } = stores();
+    const target = ideas.items[1];
+    ideas.drawerId = target.id;
+    const html = renderPage(
+      <IdeasPage ideas={ideas} projects={projects} />,
+      "en",
+      [`/ideas?focus=${target.id}&confirm=done`],
+    );
+    expect(html).toContain('data-testid="ideas-done-confirm"');
+    expect(html).toContain("Mark this idea as done?");
+    expect(html).toContain('data-testid="ideas-done-confirm-btn"');
+    expect(html).toContain(">Mark done</button>");
+    expect(ideas.items[1]?.status).not.toBe("done");
+
+    const plain = renderPage(
+      <IdeasPage ideas={ideas} projects={projects} />,
+      "en",
+      [`/ideas?focus=${target.id}`],
+    );
+    expect(plain).not.toContain("ideas-done-confirm");
+  });
+
   it("translates the headings and groups", () => {
     const { ideas, projects } = stores();
     const ru = renderPage(

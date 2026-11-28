@@ -1,3 +1,4 @@
+import { IDEA_SNOOZE_UNTIL } from "@/entities/ideas/model/reminders";
 import { isClosedIdeaStatus, type Idea } from "@/entities/ideas/model/types";
 import type { MessageKey } from "@/shared/i18n";
 
@@ -17,20 +18,19 @@ export interface IdeaSnoozeChoice {
   testId: string;
 }
 
-// "in 1h", not "1h": the engine grammar needs the `in` preposition for an
-// hour offset. "next week" is the next Monday strictly after today.
+// "next week" is the next Monday strictly after today.
 const HOUR: IdeaSnoozeChoice = {
-  until: "in 1h",
+  until: IDEA_SNOOZE_UNTIL.hour,
   labelKey: "ideas.snooze.hour",
   testId: "idea-drawer-snooze-1h",
 };
 const TOMORROW: IdeaSnoozeChoice = {
-  until: "tomorrow",
+  until: IDEA_SNOOZE_UNTIL.tomorrow,
   labelKey: "ideas.snooze.tomorrow",
   testId: "idea-drawer-snooze-tomorrow",
 };
 const NEXT_WEEK: IdeaSnoozeChoice = {
-  until: "next week",
+  until: IDEA_SNOOZE_UNTIL.nextWeek,
   labelKey: "ideas.snooze.nextWeek",
   testId: "idea-drawer-snooze-next-week",
 };

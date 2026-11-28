@@ -17,18 +17,47 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::plugin::PermissionState;
-use tauri::{AppHandle, State};
-use tauri_plugin_notification::NotificationExt;
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_notification::{Action, ActionType, NotificationExt};
 
+use crate::api::{ApiClient, ApiResponse};
 use crate::engine::Supervisor;
 use crate::error::{AppError, AppResult};
 use crate::jsonfile::write_json_atomic;
 use crate::settings::{ReminderSettings, SettingsStore};
-use crate::windows::{emit_main, main_window};
+use crate::windows::{emit_main, is_main_window, main_window, MAIN_WINDOW};
 
 pub const EVENT_FOCUS: &str = "ideas-focus";
 pub const EVENT_MISSED: &str = "ideas-missed";
 pub const EVENT_IN_APP: &str = "ideas-reminder";
+/// An idea changed outside the webview (a toast snooze); main refreshes.
+pub const EVENT_IDEAS_CHANGED: &str = "ideas-changed";
+
+/// In-app fallback banners kept for the main window (audit #26).
+pub const MAX_FALLBACKS: usize = 10;
+
+// Toast actions (K4). The notification plugin turns a registered action type
+// into toast buttons on desktop and reports the clicked id to `on_action`.
+pub const ACTION_TAP: &str = "tap";
+pub const ACTION_SNOOZE_HOUR: &str = "snooze-1h";
+pub const ACTION_SNOOZE_TOMORROW: &str = "snooze-tomorrow";
+pub const ACTION_DONE: &str = "done";
+pub const ACTION_TYPE_TIMED: &str = "reminder-timed";
+pub const ACTION_TYPE_ALL_DAY: &str = "reminder-all-day";
+/// `until` phrases in the engine grammar: bare "1h" is rejected, "in 1h" is not.
+pub const UNTIL_HOUR: &str = "in 1h";
+pub const UNTIL_TOMORROW: &str = "tomorrow";
+/// Toast buttons for a timed (or undated) idea.
+pub const TIMED_ACTIONS: &[(&str, &str)] = &[
+    (ACTION_SNOOZE_HOUR, "Snooze 1h"),
+    (ACTION_SNOOZE_TOMORROW, "Tomorrow"),
+    (ACTION_DONE, "Done\u{2026}"),
+];
+/// All-day ideas stay all-day, so the hour step is not offered (Task 16 rule).
+pub const ALL_DAY_ACTIONS: &[(&str, &str)] = &[
+    (ACTION_SNOOZE_TOMORROW, "Tomorrow"),
+    (ACTION_DONE, "Done\u{2026}"),
+];
 
 /// Scheduler period from the spec.
 pub const TICK_SECS: u64 = 30;
@@ -429,6 +458,13 @@ impl IdeaReminder {
         triggers
     }
 
+    /// All-day due: a date without a time. Mirrors the drawer's
+    /// `dueDate && !dueAt` rule, so the hour snooze is hidden for the same rows.
+    pub fn is_all_day(&self) -> bool {
+        let present = |value: &Option<String>| value.as_deref().is_some_and(|raw| !raw.is_empty());
+        present(&self.due_date) && !present(&self.due_at)
+    }
+
     /// Calendar-date match used for the tray "due today" count; it matches
     /// the engine's `IdeaDueToday` (a timed due earlier today still counts).
     fn is_due_on(&self, day: CivilDate, zone: &dyn Zone) -> bool {
@@ -771,6 +807,8 @@ pub struct Fire {
     pub due_key: String,
     pub trigger: String,
     pub fire_at: i64,
+    /// Selects the toast and banner actions (no hour snooze for all-day).
+    pub all_day: bool,
 }
 
 pub struct PlanInput<'a> {
@@ -907,6 +945,7 @@ pub fn plan_tick(input: PlanInput<'_>) -> Plan {
                 due_key: trigger.due_key,
                 trigger: trigger.kind.as_str().to_string(),
                 fire_at: trigger.fire_at,
+                all_day: row.is_all_day(),
             });
         }
     }
@@ -957,6 +996,28 @@ pub fn plan_tick(input: PlanInput<'_>) -> Plan {
 #[serde(rename_all = "camelCase")]
 pub struct FocusEvent {
     pub idea_id: Option<String>,
+    /// Open the drawer with the "mark as done?" prompt (toast Done action).
+    pub confirm_done: bool,
+}
+
+/// Focus payload with the id validated; a confirm needs a usable id.
+pub fn focus_event(focus: Option<&str>, confirm_done: bool) -> FocusEvent {
+    let idea_id = focus.filter(|id| safe_idea_id(id)).map(str::to_string);
+    FocusEvent {
+        confirm_done: confirm_done && idea_id.is_some(),
+        idea_id,
+    }
+}
+
+/// The Ideas route for a focus request. The id is validated before it is
+/// interpolated; `confirm=done` asks the page for a confirmation, it never
+/// completes the idea by itself.
+pub fn ideas_hash(focus: Option<&str>, confirm_done: bool) -> String {
+    match focus.filter(|id| safe_idea_id(id)) {
+        Some(id) if confirm_done => format!("#/ideas?focus={id}&confirm=done"),
+        Some(id) => format!("#/ideas?focus={id}"),
+        None => "#/ideas".to_string(),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -973,12 +1034,74 @@ pub struct MissedEvent {
     pub items: Vec<MissedItem>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+/// An in-app banner for a toast the OS refused. It lives in Rust state, so a
+/// webview reload asks for it again instead of losing it (audit #26). With
+/// `hide_titles` it never holds a title.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct InAppReminder {
+pub struct FallbackReminder {
+    /// The watermark key `{idea_id}|{due_key}|{trigger}`; dismissal names it.
+    pub key: String,
     pub idea_id: Option<String>,
     pub title: Option<String>,
     pub trigger: String,
+    pub all_day: bool,
+}
+
+impl FallbackReminder {
+    pub fn from_fire(fire: &Fire, hide_titles: bool) -> Self {
+        Self {
+            key: fire.key.clone(),
+            idea_id: Some(fire.idea_id.clone()).filter(|id| safe_idea_id(id)),
+            title: (!hide_titles).then(|| fire.title.clone()),
+            trigger: fire.trigger.clone(),
+            all_day: fire.all_day,
+        }
+    }
+}
+
+/// The main window's fallback banners, newest last, folded by key.
+#[derive(Debug, Default)]
+pub struct FallbackQueue {
+    items: Vec<FallbackReminder>,
+}
+
+impl FallbackQueue {
+    /// Adds a banner; a repeat of the same key folds. Returns whether it is new.
+    pub fn push(&mut self, item: FallbackReminder) -> bool {
+        if self.items.iter().any(|entry| entry.key == item.key) {
+            return false;
+        }
+        self.items.push(item);
+        let overflow = self.items.len().saturating_sub(MAX_FALLBACKS);
+        self.items.drain(..overflow);
+        true
+    }
+
+    /// The banners to show. With `hide_titles` stored titles are dropped for
+    /// good, including ones queued before the setting was turned on.
+    pub fn list(&mut self, hide_titles: bool) -> Vec<FallbackReminder> {
+        if hide_titles {
+            for item in &mut self.items {
+                item.title = None;
+            }
+        }
+        self.items.clone()
+    }
+
+    pub fn dismiss(&mut self, key: &str) -> bool {
+        let before = self.items.len();
+        self.items.retain(|item| item.key != key);
+        before != self.items.len()
+    }
+
+    /// Clears every banner of an idea the user just acted on.
+    pub fn dismiss_idea(&mut self, idea_id: &str) -> bool {
+        let before = self.items.len();
+        self.items
+            .retain(|item| item.idea_id.as_deref() != Some(idea_id));
+        before != self.items.len()
+    }
 }
 
 fn missed_event(items: &[PendingReminder]) -> MissedEvent {
@@ -1008,6 +1131,47 @@ pub struct Toast {
     pub idea_id: Option<String>,
     pub trigger: String,
     pub kind: &'static str,
+    /// Registered action type whose buttons the toast shows; `None` for the
+    /// Settings test toast.
+    pub action_type: Option<&'static str>,
+    pub all_day: bool,
+}
+
+/// The action type of a reminder toast.
+pub fn action_type_for(all_day: bool) -> &'static str {
+    if all_day {
+        ACTION_TYPE_ALL_DAY
+    } else {
+        ACTION_TYPE_TIMED
+    }
+}
+
+/// The native toast for a fire. With `hide_titles` it carries no idea title;
+/// the actions stay, since they name no content.
+pub fn reminder_toast(fire: &Fire, settings: &ReminderSettings) -> Toast {
+    let (title, body) = if settings.hide_titles {
+        ("LV24 Brain".to_string(), Some("Idea reminder".to_string()))
+    } else {
+        (
+            fire.title.clone(),
+            Some(if fire.trigger == TRIGGER_LEAD {
+                "Upcoming".to_string()
+            } else {
+                "Due now".to_string()
+            }),
+        )
+    };
+    Toast {
+        id: toast_id(&fire.key),
+        title,
+        body,
+        sound: settings.notify_sound,
+        idea_id: Some(fire.idea_id.clone()),
+        trigger: fire.trigger.clone(),
+        kind: "reminder",
+        action_type: Some(action_type_for(fire.all_day)),
+        all_day: fire.all_day,
+    }
 }
 
 pub trait Notifier: Send + Sync + 'static {
@@ -1065,7 +1229,11 @@ impl Notifier for TauriNotifier {
         }
         builder = builder
             .extra("kind", toast.kind)
-            .extra("trigger", &toast.trigger);
+            .extra("trigger", &toast.trigger)
+            .extra("allDay", toast.all_day);
+        if let Some(action_type) = toast.action_type {
+            builder = builder.action_type_id(action_type);
+        }
         if let Some(idea_id) = &toast.idea_id {
             builder = builder.extra("ideaId", idea_id);
         }
@@ -1078,15 +1246,51 @@ impl Notifier for TauriNotifier {
     }
 }
 
-/// Registers the Rust notification-click handler. The plugin reports `tap`
-/// actions on desktop while the toast is on screen; the payload carries the
-/// idea id, so a click can focus the drawer.
+/// What a toast action does. Done only opens the idea with a confirm
+/// prompt: no toast or banner action ever completes an idea by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionPlan {
+    Open { confirm_done: bool },
+    Snooze(&'static str),
+}
+
+/// Maps a reported action id to its plan. The hour snooze is refused for an
+/// all-day idea, whose toast never offers it.
+pub fn action_plan(action_id: &str, all_day: bool) -> Option<ActionPlan> {
+    match action_id {
+        ACTION_TAP => Some(ActionPlan::Open {
+            confirm_done: false,
+        }),
+        ACTION_DONE => Some(ActionPlan::Open { confirm_done: true }),
+        ACTION_SNOOZE_HOUR if !all_day => Some(ActionPlan::Snooze(UNTIL_HOUR)),
+        ACTION_SNOOZE_TOMORROW => Some(ActionPlan::Snooze(UNTIL_TOMORROW)),
+        _ => None,
+    }
+}
+
+fn action_type(id: &str, actions: &[(&str, &str)]) -> ActionType {
+    ActionType::builder(id)
+        .actions(
+            actions
+                .iter()
+                .map(|(action, title)| Action::builder(*action, *title).build())
+                .collect(),
+        )
+        .build()
+}
+
+/// Registers the toast buttons and the Rust action handler. The plugin
+/// reports a click on the toast (`tap`) or on a button while the toast is on
+/// screen; the payload carries the idea id and whether it is all-day.
 pub fn register_notification_actions(app: &AppHandle) {
+    if let Err(err) = app.notification().register_action_types(vec![
+        action_type(ACTION_TYPE_TIMED, TIMED_ACTIONS),
+        action_type(ACTION_TYPE_ALL_DAY, ALL_DAY_ACTIONS),
+    ]) {
+        log::warn!("cannot register notification action types: {err}");
+    }
     let handle = app.clone();
     if let Err(err) = app.notification().on_action(move |performed| {
-        if performed.action_id() != "tap" {
-            return;
-        }
         let Some(notification) = performed.notification() else {
             return;
         };
@@ -1097,10 +1301,85 @@ pub fn register_notification_actions(app: &AppHandle) {
         let idea_id = extra
             .get("ideaId")
             .and_then(|value| value.as_str())
+            .filter(|id| safe_idea_id(id))
             .map(str::to_string);
-        open_ideas(&handle, idea_id.as_deref());
+        let all_day = extra
+            .get("allDay")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        match action_plan(performed.action_id(), all_day) {
+            Some(ActionPlan::Open { confirm_done }) => {
+                open_ideas_with(&handle, idea_id.as_deref(), confirm_done);
+            }
+            Some(ActionPlan::Snooze(until)) => {
+                let (Some(idea_id), Some(engine)) =
+                    (idea_id, handle.try_state::<Arc<ReminderEngine>>())
+                else {
+                    return;
+                };
+                let engine = Arc::clone(&engine);
+                tauri::async_runtime::spawn(async move {
+                    engine.snooze_from_toast(&idea_id, until).await;
+                });
+            }
+            None => {}
+        }
     }) {
         log::warn!("cannot register notification actions: {err}");
+    }
+}
+
+/// The write side of the local API client, narrowed for tests.
+pub trait IdeaWriter: Sync {
+    fn request(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&str>,
+    ) -> impl std::future::Future<Output = AppResult<ApiResponse>> + Send;
+}
+
+impl IdeaWriter for ApiClient {
+    fn request(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&str>,
+    ) -> impl std::future::Future<Output = AppResult<ApiResponse>> + Send {
+        ApiClient::request(self, method, path, body)
+    }
+}
+
+/// Path and body of a toast snooze. Only the two preset phrases are accepted,
+/// the id must be a record id, and the route passes the same validation and
+/// guard as a main-window `api_request`.
+pub fn snooze_request(idea_id: &str, until: &str) -> AppResult<(String, String)> {
+    if !safe_idea_id(idea_id) {
+        return Err(AppError::Message("invalid idea id".to_string()));
+    }
+    if until != UNTIL_HOUR && until != UNTIL_TOMORROW {
+        return Err(AppError::Message(format!(
+            "unsupported snooze phrase: {until:?}"
+        )));
+    }
+    let path = crate::api::path::validate_path(&format!("/v1/ideas/{idea_id}/snooze"))?;
+    crate::api::guard::authorize(MAIN_WINDOW, "POST", &path)?;
+    let body = serde_json::json!({ "until": until }).to_string();
+    Ok((path, body))
+}
+
+/// Sends `POST /v1/ideas/{id}/snooze` through the local API client, which
+/// adds the bearer token and `X-Brain-Client: desktop`.
+pub async fn snooze_idea<W: IdeaWriter>(writer: &W, idea_id: &str, until: &str) -> AppResult<()> {
+    let (path, body) = snooze_request(idea_id, until)?;
+    let response = writer.request("POST", &path, Some(&body)).await?;
+    if (200..300).contains(&response.status) {
+        Ok(())
+    } else {
+        Err(AppError::Api(format!(
+            "snooze failed with HTTP {}",
+            response.status
+        )))
     }
 }
 
@@ -1115,22 +1394,17 @@ fn safe_idea_id(value: &str) -> bool {
 /// Shows the window and navigates the WebView to the Ideas page. The id is
 /// validated before it is interpolated into the hash.
 pub fn open_ideas(app: &AppHandle, focus: Option<&str>) {
+    open_ideas_with(app, focus, false);
+}
+
+/// [`open_ideas`], optionally asking the page to confirm "mark as done".
+pub fn open_ideas_with(app: &AppHandle, focus: Option<&str>, confirm_done: bool) {
     crate::tray::show_main_window(app);
-    let focus = focus.filter(|id| safe_idea_id(id));
-    let hash = match focus {
-        Some(id) => format!("#/ideas?focus={id}"),
-        None => "#/ideas".to_string(),
-    };
+    let hash = ideas_hash(focus, confirm_done);
     if let Some(window) = main_window(app) {
         let _ = window.eval(format!("window.location.hash = {hash:?};"));
     }
-    emit_main(
-        app,
-        EVENT_FOCUS,
-        FocusEvent {
-            idea_id: focus.map(str::to_string),
-        },
-    );
+    emit_main(app, EVENT_FOCUS, focus_event(focus, confirm_done));
 }
 
 /// Tray "New idea": open the page with the capture hint.
@@ -1188,6 +1462,8 @@ pub struct ReminderEngine {
     seen: Mutex<Option<BTreeMap<String, i64>>>,
     save_error: Mutex<Option<String>>,
     snapshot: Mutex<Snapshot>,
+    /// In-app banners for refused toasts, served to main on request (audit #26).
+    fallbacks: Mutex<FallbackQueue>,
     wake: tokio::sync::Notify,
 }
 
@@ -1239,6 +1515,7 @@ impl ReminderEngine {
             seen: Mutex::new(None),
             save_error: Mutex::new(None),
             snapshot: Mutex::new(snapshot),
+            fallbacks: Mutex::new(FallbackQueue::default()),
             wake: tokio::sync::Notify::new(),
         });
         let runner = Arc::clone(&engine);
@@ -1328,44 +1605,52 @@ impl ReminderEngine {
     }
 
     fn deliver(&self, fire: &Fire, settings: &ReminderSettings) {
-        let (title, body) = if settings.hide_titles {
-            ("LV24 Brain".to_string(), Some("Idea reminder".to_string()))
-        } else {
-            (
-                fire.title.clone(),
-                Some(if fire.trigger == TRIGGER_LEAD {
-                    "Upcoming".to_string()
-                } else {
-                    "Due now".to_string()
-                }),
-            )
-        };
-        let toast = Toast {
-            id: toast_id(&fire.key),
-            title,
-            body,
-            sound: settings.notify_sound,
-            idea_id: Some(fire.idea_id.clone()),
-            trigger: fire.trigger.clone(),
-            kind: "reminder",
-        };
+        let toast = reminder_toast(fire, settings);
         match deliver(self.notifier.as_ref(), &toast) {
             Delivery::Native => self.clear_delivery_error(),
             Delivery::InApp(reason) => {
                 self.record_delivery_error(&reason);
+                let fallback = FallbackReminder::from_fire(fire, settings.hide_titles);
+                if self.fallbacks.lock().unwrap().push(fallback.clone()) {
+                    // A nudge only: main re-reads the list on mount.
+                    emit_main(&self.app, EVENT_IN_APP, fallback);
+                }
+            }
+        }
+    }
+
+    /// The fallback banners for the main window.
+    pub fn fallbacks(&self) -> Vec<FallbackReminder> {
+        let hide_titles = self.settings.get().reminders.hide_titles;
+        self.fallbacks.lock().unwrap().list(hide_titles)
+    }
+
+    pub fn dismiss_fallback(&self, key: &str) {
+        self.fallbacks.lock().unwrap().dismiss(key);
+    }
+
+    /// Toast snooze: the same client and guard as a main-window request. A
+    /// success clears the idea's banners, re-plans at once (the new due is a
+    /// new watermark key) and tells main to refresh; a failure opens the idea
+    /// so the click is not lost.
+    pub async fn snooze_from_toast(&self, idea_id: &str, until: &str) {
+        let result = match self.supervisor.client().await {
+            Ok(client) => snooze_idea(&client, idea_id, until).await,
+            Err(err) => Err(err),
+        };
+        match result {
+            Ok(()) => {
+                self.fallbacks.lock().unwrap().dismiss_idea(idea_id);
+                self.wake.notify_one();
                 emit_main(
                     &self.app,
-                    EVENT_IN_APP,
-                    InAppReminder {
-                        idea_id: Some(fire.idea_id.clone()),
-                        title: if settings.hide_titles {
-                            None
-                        } else {
-                            Some(fire.title.clone())
-                        },
-                        trigger: fire.trigger.clone(),
-                    },
+                    EVENT_IDEAS_CHANGED,
+                    focus_event(Some(idea_id), false),
                 );
+            }
+            Err(err) => {
+                log::warn!("reminder snooze failed: {err}");
+                open_ideas(&self.app, Some(idea_id));
             }
         }
     }
@@ -1420,6 +1705,8 @@ impl ReminderEngine {
             idea_id: None,
             trigger: "test".to_string(),
             kind: "test",
+            action_type: None,
+            all_day: false,
         };
         let permission = self.notifier.permission().to_string();
         match deliver(self.notifier.as_ref(), &toast) {
@@ -1526,6 +1813,36 @@ pub fn reminders_settings_set(
 #[tauri::command]
 pub fn reminders_dismiss_digest(engine: State<'_, Arc<ReminderEngine>>) {
     engine.dismiss_digest();
+}
+
+fn require_main(window: &WebviewWindow) -> Result<(), String> {
+    if is_main_window(window.label()) {
+        Ok(())
+    } else {
+        Err("reminder banners belong to the main window".to_string())
+    }
+}
+
+/// Fallback banners for the main window; called on mount, so a reload keeps
+/// them (audit #26). The capability grants it to `main` only.
+#[tauri::command]
+pub fn reminders_fallbacks_get(
+    window: WebviewWindow,
+    engine: State<'_, Arc<ReminderEngine>>,
+) -> Result<Vec<FallbackReminder>, String> {
+    require_main(&window)?;
+    Ok(engine.fallbacks())
+}
+
+#[tauri::command]
+pub fn reminders_fallback_dismiss(
+    window: WebviewWindow,
+    engine: State<'_, Arc<ReminderEngine>>,
+    key: String,
+) -> Result<(), String> {
+    require_main(&window)?;
+    engine.dismiss_fallback(&key);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2114,6 +2431,8 @@ mod tests {
             idea_id: Some("idea-a".to_string()),
             trigger: "due".to_string(),
             kind: "reminder",
+            action_type: Some(ACTION_TYPE_TIMED),
+            all_day: false,
         }
     }
 
@@ -2184,11 +2503,9 @@ mod tests {
 
     #[test]
     fn emitted_events_use_camel_case_json() {
-        let focus = serde_json::to_value(FocusEvent {
-            idea_id: Some("idea-a".to_string()),
-        })
-        .unwrap();
+        let focus = serde_json::to_value(focus_event(Some("idea-a"), false)).unwrap();
         assert_eq!(focus["ideaId"], "idea-a");
+        assert_eq!(focus["confirmDone"], false);
 
         let missed = missed_event(&[PendingReminder {
             idea_id: "idea-a".to_string(),
@@ -2202,10 +2519,12 @@ mod tests {
         assert_eq!(value["items"][0]["id"], "idea-a");
         assert_eq!(value["items"][0]["title"], "A");
 
-        let fallback = serde_json::to_value(InAppReminder {
+        let fallback = serde_json::to_value(FallbackReminder {
+            key: "idea-a|2026-11-27|lead".to_string(),
             idea_id: Some("idea-a".to_string()),
             title: None,
             trigger: "lead".to_string(),
+            all_day: true,
         })
         .unwrap();
         assert_eq!(fallback["ideaId"], "idea-a");
@@ -2735,5 +3054,333 @@ mod tests {
             &mut RecordingEffects::default(),
         );
         assert!(watermark.lock().unwrap().missed().is_none());
+    }
+
+    // -- Task 22: K4 reminder actions and audit #26 (fallbacks in Rust state) --
+
+    #[derive(Default)]
+    struct FakeWriter {
+        status: u16,
+        calls: Mutex<Vec<(String, String, Option<String>)>>,
+    }
+
+    impl FakeWriter {
+        fn answering(status: u16) -> Self {
+            Self {
+                status,
+                ..Self::default()
+            }
+        }
+
+        fn calls(&self) -> Vec<(String, String, Option<String>)> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl IdeaWriter for FakeWriter {
+        fn request(
+            &self,
+            method: &'static str,
+            path: &str,
+            body: Option<&str>,
+        ) -> impl std::future::Future<Output = AppResult<ApiResponse>> + Send {
+            self.calls.lock().unwrap().push((
+                method.to_string(),
+                path.to_string(),
+                body.map(str::to_string),
+            ));
+            let status = self.status;
+            async move {
+                Ok(ApiResponse {
+                    status,
+                    content_type: "application/json".to_string(),
+                    body: "{}".to_string(),
+                })
+            }
+        }
+    }
+
+    fn fire(id: &str, title: &str, all_day: bool) -> Fire {
+        Fire {
+            key: format!("{id}|2026-11-27T09:00:00Z|due"),
+            idea_id: id.to_string(),
+            title: title.to_string(),
+            due_key: "2026-11-27T09:00:00Z".to_string(),
+            trigger: "due".to_string(),
+            fire_at: epoch(2026, 11, 27, 9, 0),
+            all_day,
+        }
+    }
+
+    #[tokio::test]
+    async fn snooze_action_posts_snooze() {
+        assert_eq!(
+            action_plan(ACTION_SNOOZE_HOUR, false),
+            Some(ActionPlan::Snooze(UNTIL_HOUR))
+        );
+        assert_eq!(
+            action_plan(ACTION_SNOOZE_TOMORROW, true),
+            Some(ActionPlan::Snooze(UNTIL_TOMORROW))
+        );
+        // All-day ideas stay all-day: the hour step is never offered or run.
+        assert_eq!(action_plan(ACTION_SNOOZE_HOUR, true), None);
+
+        let writer = FakeWriter::answering(200);
+        snooze_idea(&writer, "idea-a", UNTIL_HOUR).await.unwrap();
+        snooze_idea(&writer, "idea-a", UNTIL_TOMORROW)
+            .await
+            .unwrap();
+        assert_eq!(
+            writer.calls(),
+            vec![
+                (
+                    "POST".to_string(),
+                    "/v1/ideas/idea-a/snooze".to_string(),
+                    Some(r#"{"until":"in 1h"}"#.to_string()),
+                ),
+                (
+                    "POST".to_string(),
+                    "/v1/ideas/idea-a/snooze".to_string(),
+                    Some(r#"{"until":"tomorrow"}"#.to_string()),
+                ),
+            ]
+        );
+
+        // The engine rejects bare "1h"; it never leaves the process, and
+        // neither does an id that is not a record id.
+        assert!(snooze_idea(&writer, "idea-a", "1h").await.is_err());
+        assert!(snooze_idea(&writer, "idea-a/../x", UNTIL_HOUR)
+            .await
+            .is_err());
+        assert!(snooze_idea(&writer, "", UNTIL_HOUR).await.is_err());
+        assert_eq!(writer.calls().len(), 2);
+
+        // A refused write is an error, not a silent success.
+        let conflict = FakeWriter::answering(409);
+        assert!(snooze_idea(&conflict, "idea-a", UNTIL_HOUR).await.is_err());
+    }
+
+    #[test]
+    fn snooze_requests_pass_the_main_window_route_guard() {
+        let (path, body) = snooze_request("idea-a", UNTIL_HOUR).unwrap();
+        assert_eq!(path, "/v1/ideas/idea-a/snooze");
+        assert_eq!(body, r#"{"until":"in 1h"}"#);
+        assert!(crate::api::guard::authorize(MAIN_WINDOW, "POST", &path).is_ok());
+        // A secondary window could not send it through `api_request` either.
+        for label in [crate::windows::NOTES_WINDOW, crate::windows::CAPTURE_WINDOW] {
+            assert!(crate::api::guard::authorize(label, "POST", &path).is_err());
+        }
+    }
+
+    #[test]
+    fn done_action_opens_confirm_not_done() {
+        // Done focuses the main window with a confirm prompt; it builds no write.
+        assert_eq!(
+            action_plan(ACTION_DONE, false),
+            Some(ActionPlan::Open { confirm_done: true })
+        );
+        assert_eq!(
+            action_plan(ACTION_DONE, true),
+            Some(ActionPlan::Open { confirm_done: true })
+        );
+        assert_eq!(
+            action_plan(ACTION_TAP, false),
+            Some(ActionPlan::Open {
+                confirm_done: false
+            })
+        );
+        assert_eq!(action_plan("complete", false), None);
+        assert_eq!(action_plan("", false), None);
+        // The only write an action can build is a snooze.
+        assert!(snooze_request("idea-a", "done").is_err());
+
+        assert_eq!(
+            ideas_hash(Some("idea-a"), true),
+            "#/ideas?focus=idea-a&confirm=done"
+        );
+        assert_eq!(ideas_hash(Some("idea-a"), false), "#/ideas?focus=idea-a");
+        assert_eq!(ideas_hash(Some("idea-a'; x"), true), "#/ideas");
+        assert_eq!(ideas_hash(None, true), "#/ideas");
+
+        let event = serde_json::to_value(focus_event(Some("idea-a"), true)).unwrap();
+        assert_eq!(event["ideaId"], "idea-a");
+        assert_eq!(event["confirmDone"], true);
+        let unsafe_id = serde_json::to_value(focus_event(Some("bad id"), true)).unwrap();
+        assert!(unsafe_id["ideaId"].is_null());
+        assert_eq!(unsafe_id["confirmDone"], false);
+    }
+
+    #[test]
+    fn toast_actions_hide_the_hour_step_for_all_day_ideas() {
+        let ids = |actions: &[(&str, &str)]| -> Vec<String> {
+            actions.iter().map(|(id, _)| id.to_string()).collect()
+        };
+        assert_eq!(action_type_for(false), ACTION_TYPE_TIMED);
+        assert_eq!(action_type_for(true), ACTION_TYPE_ALL_DAY);
+        assert_eq!(
+            ids(TIMED_ACTIONS),
+            vec![ACTION_SNOOZE_HOUR, ACTION_SNOOZE_TOMORROW, ACTION_DONE]
+        );
+        assert_eq!(
+            ids(ALL_DAY_ACTIONS),
+            vec![ACTION_SNOOZE_TOMORROW, ACTION_DONE]
+        );
+        for (id, _) in TIMED_ACTIONS.iter().chain(ALL_DAY_ACTIONS) {
+            assert!(action_plan(id, false).is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn all_day_rows_mirror_the_drawer_rule() {
+        assert!(row("idea-a", None, Some("2026-11-27")).is_all_day());
+        assert!(!row("idea-a", Some("2026-11-27T09:00:00Z"), Some("2026-11-27")).is_all_day());
+        assert!(!row("idea-a", Some("2026-11-27T09:00:00Z"), None).is_all_day());
+        assert!(!row("idea-a", None, None).is_all_day());
+
+        let zone = FixedZone { offset: 0 };
+        let now = epoch(2026, 11, 27, 9, 0);
+        let plan = plan_at(
+            now,
+            now - 60,
+            &[row("idea-d", None, Some("2026-11-27"))],
+            &zone,
+        );
+        assert_eq!(plan.toasts.len(), 1);
+        assert!(plan.toasts[0].all_day);
+    }
+
+    #[test]
+    fn snoozed_idea_gets_a_fresh_reminder_once() {
+        let zone = FixedZone { offset: 0 };
+        let now = epoch(2026, 11, 27, 12, 0);
+        let launch_at = now - 600;
+        let original = vec![row("idea-s", Some("2026-11-27T12:00:00Z"), None)];
+        let first = plan_at(now, launch_at, &original, &zone);
+        assert_eq!(first.toasts.len(), 1);
+        let old_key = first.toasts[0].key.clone();
+
+        // "Snooze 1h" moves the due; the next tick sees the new due only.
+        let snoozed = vec![row("idea-s", Some("2026-11-27T13:00:00Z"), None)];
+        let tick = |at: i64, notified: &BTreeMap<String, i64>, seen: &BTreeMap<String, i64>| {
+            plan_tick(PlanInput {
+                now: at,
+                launch_at,
+                quiet: false,
+                rows: &snoozed,
+                notified,
+                pending: &[],
+                shown: &[],
+                seen: Some(seen),
+                truncated: false,
+                hide_titles: false,
+                today: local_from_epoch(&zone, at).date,
+                zone: &zone,
+            })
+        };
+        let waiting = tick(now + 30, &first.notified, &first.seen);
+        assert!(waiting.toasts.is_empty());
+        assert!(!waiting.notified.contains_key(&old_key));
+
+        let due = tick(now + 3600, &waiting.notified, &waiting.seen);
+        assert_eq!(due.toasts.len(), 1);
+        assert_ne!(due.toasts[0].key, old_key);
+        assert!(due.toasts[0].key.contains("13:00:00"));
+
+        let again = tick(now + 3630, &due.notified, &due.seen);
+        assert!(again.toasts.is_empty(), "the new due fires once");
+        assert!(
+            !again.notified.contains_key(&old_key),
+            "the old key stays gone"
+        );
+    }
+
+    #[test]
+    fn fallbacks_survive_a_webview_reload_until_dismissed() {
+        let mut queue = FallbackQueue::default();
+        assert!(queue.push(FallbackReminder::from_fire(
+            &fire("idea-a", "A", false),
+            false
+        )));
+        assert!(queue.push(FallbackReminder::from_fire(
+            &fire("idea-b", "B", true),
+            false
+        )));
+        // A second failure of the same trigger folds.
+        assert!(!queue.push(FallbackReminder::from_fire(
+            &fire("idea-a", "A", false),
+            false
+        )));
+
+        // A reloaded webview asks again and gets the same banners back.
+        let first = queue.list(false);
+        let reloaded = queue.list(false);
+        assert_eq!(first, reloaded);
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].title.as_deref(), Some("A"));
+        assert!(!first[0].all_day);
+        assert!(first[1].all_day);
+
+        assert!(queue.dismiss(&first[0].key));
+        assert!(!queue.dismiss(&first[0].key));
+        assert_eq!(queue.list(false).len(), 1);
+
+        // Acting on an idea clears every banner it has.
+        assert!(queue.dismiss_idea("idea-b"));
+        assert!(queue.list(false).is_empty());
+
+        for index in 0..(MAX_FALLBACKS + 2) {
+            queue.push(FallbackReminder::from_fire(
+                &fire(&format!("idea-{index}"), "T", false),
+                false,
+            ));
+        }
+        let capped = queue.list(false);
+        assert_eq!(capped.len(), MAX_FALLBACKS);
+        assert_eq!(capped[0].idea_id.as_deref(), Some("idea-2"));
+    }
+
+    #[test]
+    fn fallbacks_with_hide_titles_carry_no_titles() {
+        let mut queue = FallbackQueue::default();
+        queue.push(FallbackReminder::from_fire(
+            &fire("idea-a", "Secret plan", false),
+            true,
+        ));
+        // Stored before the setting was turned on.
+        queue.push(FallbackReminder::from_fire(
+            &fire("idea-b", "Other secret", false),
+            false,
+        ));
+        let listed = queue.list(true);
+        assert!(listed.iter().all(|item| item.title.is_none()));
+        let json = serde_json::to_string(&listed).unwrap();
+        assert!(!json.contains("ecret"), "{json}");
+        // Turning the setting off again does not bring the titles back.
+        assert!(queue.list(false).iter().all(|item| item.title.is_none()));
+
+        let value = serde_json::to_value(&listed[0]).unwrap();
+        assert_eq!(value["key"], "idea-a|2026-11-27T09:00:00Z|due");
+        assert_eq!(value["ideaId"], "idea-a");
+        assert!(value["title"].is_null());
+        assert_eq!(value["trigger"], "due");
+        assert_eq!(value["allDay"], false);
+    }
+
+    #[test]
+    fn hidden_title_toasts_keep_the_actions_but_no_title() {
+        let settings = ReminderSettings {
+            hide_titles: true,
+            ..ReminderSettings::default()
+        };
+        let toast = reminder_toast(&fire("idea-a", "Secret plan", false), &settings);
+        assert_eq!(toast.title, "LV24 Brain");
+        assert!(!toast.body.as_deref().unwrap_or_default().contains("Secret"));
+        assert_eq!(toast.action_type, Some(ACTION_TYPE_TIMED));
+        assert_eq!(toast.idea_id.as_deref(), Some("idea-a"));
+
+        let shown = reminder_toast(&fire("idea-b", "Plan", true), &ReminderSettings::default());
+        assert_eq!(shown.title, "Plan");
+        assert_eq!(shown.action_type, Some(ACTION_TYPE_ALL_DAY));
+        assert!(shown.all_day);
     }
 }

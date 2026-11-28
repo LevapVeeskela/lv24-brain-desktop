@@ -1,5 +1,6 @@
 import { tauriInvoke } from "@/shared/api/tauri";
 import type {
+  FallbackReminder,
   RemindersApi,
   RemindersStatus,
   ReminderSettings,
@@ -13,4 +14,7 @@ export const remindersApi: RemindersApi = {
   dismissDigest: () => tauriInvoke<void>("reminders_dismiss_digest"),
   testNotification: () =>
     tauriInvoke<TestNotificationResult>("ideas_test_notification"),
+  fallbacks: () => tauriInvoke<FallbackReminder[]>("reminders_fallbacks_get"),
+  dismissFallback: (key: string) =>
+    tauriInvoke<void>("reminders_fallback_dismiss", { key }),
 };

@@ -164,6 +164,28 @@ export function focusDrawerTarget(input: {
     : null;
 }
 
+/**
+ * The idea a reminder's "Done" asks about (`?focus=<id>&confirm=done`). The
+ * prompt shows only over that idea's open drawer and only while the idea is
+ * still live; the page completes it only when the user confirms.
+ */
+export function doneConfirmTarget(input: {
+  confirm: string | null;
+  focusId: string | null;
+  drawerId: string | null;
+  ideas: readonly Idea[];
+}): Idea | null {
+  if (
+    input.confirm !== "done" ||
+    !input.focusId ||
+    input.drawerId !== input.focusId
+  ) {
+    return null;
+  }
+  const idea = input.ideas.find((candidate) => candidate.id === input.focusId);
+  return idea && !isClosedIdeaStatus(idea.status) ? idea : null;
+}
+
 /** A stale `?focus=` should leave the URL instead of silently doing nothing. */
 export function shouldClearFocusParam(input: {
   focusId: string | null;

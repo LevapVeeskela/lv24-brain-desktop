@@ -12,6 +12,7 @@ import {
 import { useI18n, type MessageKey } from "@/shared/i18n";
 import { isInsideBlockingModal } from "@/shared/lib/shortcuts";
 import { Button } from "@/shared/ui/Button";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Loading } from "@/shared/ui/Loading";
 import { Notice } from "@/shared/ui/Notice";
@@ -20,6 +21,7 @@ import { Select } from "@/shared/ui/Select";
 import { formatCalendarDate } from "../model/calendar";
 import type { IdeaScope, IdeasStore, IdeasView } from "../model/IdeasStore";
 import {
+  doneConfirmTarget,
   focusDrawerTarget,
   isNewIdeaRequest,
   shouldClearFocusParam,
@@ -88,6 +90,7 @@ export const IdeasPage = observer(function IdeasPage({
   const dismissedFocusRef = useRef<string | null>(null);
   const toggleRef = useRef<(ideaId: string) => void>(() => undefined);
   const focusId = params.get("focus");
+  const confirmParam = params.get("confirm");
   const newIdeaParam = params.get("new");
   const now = ideas.nowDate();
   const defaultExportSource = useMemo(
@@ -136,6 +139,7 @@ export const IdeasPage = observer(function IdeasPage({
     }
     const next = new URLSearchParams(params);
     next.delete("focus");
+    next.delete("confirm");
     setParams(next, { replace: true });
   }, [focusId, ideas.loaded, ideas.items, params, setParams]);
 
@@ -240,11 +244,35 @@ export const IdeasPage = observer(function IdeasPage({
   const closeDrawer = (): void => {
     dismissedFocusRef.current = focusId;
     ideas.closeDrawer();
-    if (params.has("focus")) {
+    if (params.has("focus") || params.has("confirm")) {
       const next = new URLSearchParams(params);
       next.delete("focus");
+      next.delete("confirm");
       setParams(next, { replace: true });
     }
+  };
+
+  // A reminder's "Done" lands here as `?focus=<id>&confirm=done`: the drawer
+  // opens and this prompt asks first. Only Confirm completes the idea.
+  const doneConfirm = doneConfirmTarget({
+    confirm: confirmParam,
+    focusId,
+    drawerId: ideas.drawerId,
+    ideas: ideas.items,
+  });
+  const clearConfirmParam = (): void => {
+    if (!params.has("confirm")) {
+      return;
+    }
+    const next = new URLSearchParams(params);
+    next.delete("confirm");
+    setParams(next, { replace: true });
+  };
+  const confirmDone = (): void => {
+    if (doneConfirm) {
+      toggleIdea(doneConfirm.id);
+    }
+    clearConfirmParam();
   };
 
   useEffect(() => {
@@ -690,6 +718,20 @@ export const IdeasPage = observer(function IdeasPage({
           onClose={closeDrawer}
           onOpenNotes={() => openNotes(ideaNotesContext(drawerIdea.id))}
         />
+      ) : null}
+      {doneConfirm ? (
+        <ConfirmDialog
+          open
+          title={t("ideas.doneConfirm.title")}
+          confirmLabel={t("ideas.doneConfirm.confirm")}
+          cancelLabel={t("common.cancel")}
+          testId="ideas-done-confirm"
+          confirmTestId="ideas-done-confirm-btn"
+          onConfirm={confirmDone}
+          onCancel={clearConfirmParam}
+        >
+          <p>{t("ideas.doneConfirm.body", { title: doneConfirm.title })}</p>
+        </ConfirmDialog>
       ) : null}
     </div>
   );

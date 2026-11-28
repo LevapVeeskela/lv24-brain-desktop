@@ -23,7 +23,10 @@ import {
 import type { IdeaExportSource } from "@/features/ideas-export/model/types";
 import { RemindersStore } from "@/features/reminders/model/RemindersStore";
 import { IdeasStore } from "@/pages/ideas/model/IdeasStore";
-import { bindRemindersDefaultLead } from "./remindersLead";
+import {
+  bindReminderIdeaRefresh,
+  bindRemindersDefaultLead,
+} from "./remindersLead";
 
 export class RootStore {
   readonly engine: EngineStore;
@@ -49,6 +52,7 @@ export class RootStore {
 
   private stopSelection: (() => void) | null = null;
   private releaseDefaultLead: (() => void) | null = null;
+  private releaseIdeaRefresh: (() => void) | null = null;
 
   constructor() {
     const connectionApi = new ConnectionApi();
@@ -72,6 +76,8 @@ export class RootStore {
       this.ideas,
       this.reminders,
     );
+    // K4: a reminder snooze moved an idea; the list shows the new due.
+    this.releaseIdeaRefresh = bindReminderIdeaRefresh(this.ideas, this.reminders);
     this.ideasExport = createLocalApiIdeaExportSource(() =>
       ideaExportScope({
         scope: this.ideas.scope,
@@ -113,6 +119,8 @@ export class RootStore {
     this.stopSelection = null;
     this.releaseDefaultLead?.();
     this.releaseDefaultLead = null;
+    this.releaseIdeaRefresh?.();
+    this.releaseIdeaRefresh = null;
     this.reminders.dispose();
     this.ideas.dispose();
     this.commandSearch.dispose();

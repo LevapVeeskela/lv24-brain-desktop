@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { RemindersStore } from "./RemindersStore";
-import type {
-  RemindersApi,
-  RemindersDeps,
-  RemindersStatus,
-  ReminderSettings,
+import {
+  fallbackSnoozeChoices,
+  type FallbackReminder,
+  type RemindersApi,
+  type RemindersDeps,
+  type RemindersStatus,
+  type ReminderSettings,
 } from "./types";
 
 const settings: ReminderSettings = {
@@ -23,10 +25,31 @@ const status: RemindersStatus = {
   deliveryError: null,
 };
 
-function harness(overrides: Partial<RemindersApi> = {}) {
+const timedFallback: FallbackReminder = {
+  key: "idea-a|2026-11-27T12:00:00Z|due",
+  ideaId: "idea-a",
+  title: "Fix the footer",
+  trigger: "due",
+  allDay: false,
+};
+
+const allDayFallback: FallbackReminder = {
+  key: "idea-b|2026-11-27|due",
+  ideaId: "idea-b",
+  title: "Dark calendar",
+  trigger: "due",
+  allDay: true,
+};
+
+function harness(
+  overrides: Partial<RemindersApi> = {},
+  snooze: RemindersDeps["snooze"] = vi.fn(async () => undefined),
+) {
   const events = new Map<string, (payload: unknown) => void>();
   const navigations: string[] = [];
   const api: RemindersApi = {
+    fallbacks: vi.fn(async () => []),
+    dismissFallback: vi.fn(async () => undefined),
     status: vi.fn(async () => status),
     save: vi.fn(async (next: ReminderSettings) => ({
       ...status,
@@ -47,11 +70,13 @@ function harness(overrides: Partial<RemindersApi> = {}) {
       return () => events.delete(event);
     },
     navigate: (hash) => navigations.push(hash),
+    snooze,
   };
   return {
     api,
     events,
     navigations,
+    snooze,
     store: new RemindersStore(deps),
   };
 }
@@ -83,32 +108,131 @@ describe("RemindersStore", () => {
   });
 
   it("queues every in-app fallback from one tick", async () => {
-    const { events, store } = harness();
+    const { api, events, store } = harness();
     await store.start();
 
-    events.get("ideas-reminder")?.({
-      ideaId: "idea-a",
-      title: "Fix the footer",
-      trigger: "due",
-    });
-    events.get("ideas-reminder")?.({
-      ideaId: "idea-b",
-      title: "Dark calendar",
-      trigger: "lead",
-    });
+    events.get("ideas-reminder")?.(timedFallback);
+    events.get("ideas-reminder")?.(allDayFallback);
     // The same trigger again must not duplicate the banner.
-    events.get("ideas-reminder")?.({
-      ideaId: "idea-a",
-      title: "Fix the footer",
-      trigger: "due",
-    });
+    events.get("ideas-reminder")?.(timedFallback);
 
     expect(store.fallbacks.map((item) => item.title)).toEqual([
       "Fix the footer",
       "Dark calendar",
     ]);
-    store.dismissFallback(0);
+    store.dismissFallback(timedFallback.key);
     expect(store.fallbacks.map((item) => item.title)).toEqual(["Dark calendar"]);
+    expect(api.dismissFallback).toHaveBeenCalledWith(timedFallback.key);
+  });
+
+  it("loads the fallbacks Rust keeps, so a webview reload keeps them", async () => {
+    const { api, store } = harness({
+      fallbacks: vi.fn(async () => [timedFallback, allDayFallback]),
+    });
+    await store.start();
+
+    expect(api.fallbacks).toHaveBeenCalledTimes(1);
+    expect(store.fallbacks.map((item) => item.key)).toEqual([
+      timedFallback.key,
+      allDayFallback.key,
+    ]);
+    expect(store.fallbacks[1]?.allDay).toBe(true);
+  });
+
+  it("drops a malformed fallback payload", async () => {
+    const { events, store } = harness();
+    await store.start();
+
+    events.get("ideas-reminder")?.({ ideaId: "idea-a", trigger: "due" });
+    events.get("ideas-reminder")?.(null);
+
+    expect(store.fallbacks).toEqual([]);
+  });
+
+  it("snoozes a fallback through the ideas API and clears its banners", async () => {
+    const { api, snooze, store } = harness({
+      fallbacks: vi.fn(async () => [timedFallback]),
+    });
+    const changed = vi.fn();
+    store.onIdeasChanged(changed);
+    await store.start();
+
+    await store.snoozeFallback(timedFallback, "in 1h");
+
+    expect(snooze).toHaveBeenCalledWith("idea-a", "in 1h");
+    expect(store.fallbacks).toEqual([]);
+    expect(api.dismissFallback).toHaveBeenCalledWith(timedFallback.key);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(store.actionError).toBeNull();
+  });
+
+  it("never sends the hour step for an all-day fallback", async () => {
+    const { snooze, store } = harness({
+      fallbacks: vi.fn(async () => [allDayFallback]),
+    });
+    await store.start();
+
+    expect(fallbackSnoozeChoices(allDayFallback).map((c) => c.until)).toEqual([
+      "tomorrow",
+    ]);
+    expect(fallbackSnoozeChoices(timedFallback).map((c) => c.until)).toEqual([
+      "in 1h",
+      "tomorrow",
+    ]);
+    await store.snoozeFallback(allDayFallback, "in 1h");
+    expect(snooze).not.toHaveBeenCalled();
+
+    await store.snoozeFallback(allDayFallback, "tomorrow");
+    expect(snooze).toHaveBeenCalledWith("idea-b", "tomorrow");
+  });
+
+  it("keeps the banner and reports a failed snooze", async () => {
+    const snooze = vi.fn(async () => {
+      throw new Error("engine is paused");
+    });
+    const { store } = harness(
+      { fallbacks: vi.fn(async () => [timedFallback]) },
+      snooze,
+    );
+    await store.start();
+
+    await store.snoozeFallback(timedFallback, "tomorrow");
+
+    expect(store.fallbacks).toHaveLength(1);
+    expect(store.actionError).toContain("engine is paused");
+    expect(store.busyKey).toBeNull();
+  });
+
+  it("Done opens the idea with a confirm prompt instead of completing it", async () => {
+    const { api, navigations, snooze, store } = harness({
+      fallbacks: vi.fn(async () => [timedFallback]),
+    });
+    await store.start();
+
+    store.confirmDoneFallback(timedFallback);
+
+    expect(navigations.at(-1)).toBe("#/ideas?focus=idea-a&confirm=done");
+    expect(snooze).not.toHaveBeenCalled();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(store.fallbacks).toEqual([]);
+  });
+
+  it("routes a toast Done to the confirm prompt and a snooze to a refresh", async () => {
+    const { events, navigations, store } = harness();
+    const changed = vi.fn();
+    const release = store.onIdeasChanged(changed);
+    await store.start();
+
+    events.get("ideas-focus")?.({ ideaId: "idea-a", confirmDone: true });
+    expect(navigations.at(-1)).toBe("#/ideas?focus=idea-a&confirm=done");
+    events.get("ideas-focus")?.({ ideaId: "bad id", confirmDone: true });
+    expect(navigations.at(-1)).toBe("#/ideas");
+
+    events.get("ideas-changed")?.({ ideaId: "idea-a" });
+    expect(changed).toHaveBeenCalledTimes(1);
+    release();
+    events.get("ideas-changed")?.({ ideaId: "idea-a" });
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it("keeps permission separate from a delivery error", async () => {

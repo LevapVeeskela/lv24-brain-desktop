@@ -21,6 +21,8 @@ const status: RemindersStatus = {
 function makeStore(overrides: Partial<RemindersApi> = {}): RemindersStore {
   const api: RemindersApi = {
     status: vi.fn(async () => status),
+    fallbacks: vi.fn(async () => []),
+    dismissFallback: vi.fn(async () => undefined),
     save: vi.fn(async (settings) => ({ ...status, settings })),
     dismissDigest: vi.fn(async () => undefined),
     testNotification: vi.fn(async () => ({
@@ -34,6 +36,7 @@ function makeStore(overrides: Partial<RemindersApi> = {}): RemindersStore {
     api,
     listen: async () => () => undefined,
     navigate: () => undefined,
+    snooze: vi.fn(async () => undefined),
   });
 }
 

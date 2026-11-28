@@ -75,7 +75,7 @@ Errors and events carry the URL without a token.
 | Deep links | Register `lv24brain://`, validate `oauth/` and `auth/` URLs, buffer and emit | `src-tauri/src/deep_link.rs` | OS scheme |
 | Watchdog / lifecycle | Detect a dead or hung UI, restart hints, unclean-session diagnostics | `src-tauri/src/watchdog.rs`, `lifecycle.rs` | local files |
 | Desktop settings | `paused`, optional config path, locale/update preferences | `src-tauri/src/settings.rs`, `src/shared/…/settings` | Tauri app config dir |
-| Reminders | Due-time scheduler, lead times, quiet hours, missed digest, native notifications | `src-tauri/src/reminders.rs` | app config + OS notifications |
+| Reminders | Due-time scheduler, lead times, quiet hours, missed digest, native notifications with Snooze 1h / Tomorrow / Done actions (Done only opens a confirm), in-app fallback banners kept in Rust state | `src-tauri/src/reminders.rs` | app config + OS notifications |
 | Typed client | `openapi-fetch` over a Tauri `fetch` replacement | `src/shared/api/`, `generated/schema.d.ts` | in-process |
 | FSD UI | Routes, widgets, features and stores for every screen | `src/main.tsx`, `src/app/App.tsx` | WebView memory |
 | i18n | Typed `en`/`ru`/`zh` dictionaries with key-parity tests | `src/shared/i18n/messages/` | local storage |
@@ -114,7 +114,7 @@ builds free of server routes.
 | `ReviewStore` | review report, proposal queue, bounded preview, dry-run/apply fixes |
 | `QuarantineStore` | quarantine paging and review with an optional trust override |
 | `IdeasStore` | idea list and filters, draft editor, focus/keyboard state, month calendar |
-| `RemindersStore` | reminder settings, notification permission, missed digest, in-app banner |
+| `RemindersStore` | reminder settings, notification permission, missed digest, in-app fallback banners (read from Rust on mount) and their snooze/done actions |
 
 ### Status and events
 

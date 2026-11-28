@@ -1,13 +1,17 @@
 import { listen } from "@tauri-apps/api/event";
 import { makeAutoObservable, runInAction } from "mobx";
+import { ideasApi } from "@/entities/ideas/api/ideasApi";
 import { errorMessage } from "@/shared/lib/errors";
 import { remindersApi } from "../api/remindersApi";
 import {
+  fallbackSnoozeChoices,
+  ideasFocusHash,
   normalizePermission,
+  readFallback,
   readFocusEvent,
-  readInAppReminder,
   readMissedEvent,
-  type InAppReminder,
+  type FallbackReminder,
+  type FallbackSnoozeUntil,
   type MissedDigest,
   type NotificationPermission,
   type ReminderEventListener,
@@ -27,11 +31,8 @@ export const defaultReminderDeps: RemindersDeps = {
   navigate: (hash) => {
     window.location.hash = hash;
   },
+  snooze: (ideaId, until) => ideasApi.snooze(ideaId, until),
 };
-
-function fallbackKey(reminder: InAppReminder): string {
-  return `${reminder.ideaId ?? ""}|${reminder.trigger}|${reminder.title ?? ""}`;
-}
 
 /**
  * Reminder state shared by the AppLayout banner and the Settings section. The
@@ -42,8 +43,15 @@ export class RemindersStore {
   settings: ReminderSettings | null = null;
   permission: NotificationPermission = "prompt";
   missed: MissedDigest | null = null;
-  /** In-app fallbacks for toasts the OS refused; every failure is kept. */
-  fallbacks: InAppReminder[] = [];
+  /**
+   * In-app fallbacks for toasts the OS refused. Rust owns the list (audit
+   * #26); this mirrors it and is re-read on start, so a reload keeps it.
+   */
+  fallbacks: FallbackReminder[] = [];
+  /** The fallback whose snooze is in flight. */
+  busyKey: string | null = null;
+  /** Last failed banner action (snooze), shown above the banners. */
+  actionError: string | null = null;
   /** Toast delivery failure, kept apart from the permission state. */
   deliveryError: string | null = null;
   saving = false;
@@ -59,12 +67,13 @@ export class RemindersStore {
   private persisted: ReminderSettings | null = null;
   private pendingPatch: Partial<ReminderSettings> | null = null;
   private unlisten: Array<() => void> = [];
+  private readonly ideasChanged = new Set<() => void>();
 
   constructor(deps: RemindersDeps = defaultReminderDeps) {
     this.deps = deps;
-    makeAutoObservable<RemindersStore, "deps">(
+    makeAutoObservable<RemindersStore, "deps" | "ideasChanged">(
       this,
-      { deps: false },
+      { deps: false, ideasChanged: false },
       { autoBind: true },
     );
   }
@@ -79,6 +88,7 @@ export class RemindersStore {
       this.deps.listen("ideas-focus", (payload) => this.applyFocus(payload)),
       this.deps.listen("ideas-missed", (payload) => this.applyMissed(payload)),
       this.deps.listen("ideas-reminder", (payload) => this.applyFallback(payload)),
+      this.deps.listen("ideas-changed", () => this.notifyIdeasChanged()),
     ];
     const results = await Promise.allSettled(subscriptions);
     for (const result of results) {
@@ -86,7 +96,29 @@ export class RemindersStore {
         this.unlisten.push(result.value);
       }
     }
-    await this.load();
+    await Promise.all([this.load(), this.loadFallbacks()]);
+  }
+
+  /** Reads the fallbacks Rust kept, e.g. after a webview reload. */
+  async loadFallbacks(): Promise<void> {
+    try {
+      const listed = await this.deps.api.fallbacks();
+      runInAction(() => {
+        for (const entry of listed) {
+          this.applyFallback(entry);
+        }
+      });
+    } catch {
+      // Best effort: the next refused toast arrives as an event anyway.
+    }
+  }
+
+  /** Subscribes to ideas changed by a reminder action; returns a disposer. */
+  onIdeasChanged(listener: () => void): () => void {
+    this.ideasChanged.add(listener);
+    return () => {
+      this.ideasChanged.delete(listener);
+    };
   }
 
   async load(force = false): Promise<void> {
@@ -182,12 +214,16 @@ export class RemindersStore {
   }
 
   applyFocus(payload: unknown): void {
-    this.focus(readFocusEvent(payload).ideaId);
+    const event = readFocusEvent(payload);
+    this.focus(event.ideaId, event.confirmDone);
   }
 
-  /** Opens the Ideas drawer for the id, or the list when absent. */
-  focus(ideaId: string | null): void {
-    this.deps.navigate(ideaId ? `#/ideas?focus=${ideaId}` : "#/ideas");
+  /**
+   * Opens the Ideas drawer for the id, or the list when absent. With
+   * `confirmDone` the page asks before completing; nothing completes here.
+   */
+  focus(ideaId: string | null, confirmDone = false): void {
+    this.deps.navigate(ideasFocusHash(ideaId, confirmDone));
   }
 
   openIdeas(): void {
@@ -203,15 +239,60 @@ export class RemindersStore {
 
   /** Queues every failed toast in a tick; duplicates from the same trigger fold. */
   applyFallback(payload: unknown): void {
-    const reminder = readInAppReminder(payload);
+    const reminder = readFallback(payload);
     if (!reminder) {
       return;
     }
-    const key = fallbackKey(reminder);
-    if (this.fallbacks.some((entry) => fallbackKey(entry) === key)) {
+    if (this.fallbacks.some((entry) => entry.key === reminder.key)) {
       return;
     }
     this.fallbacks = [...this.fallbacks, reminder].slice(-MAX_FALLBACKS);
+  }
+
+  /**
+   * Snoozes the banner's idea through the main-window ideas API. The hour
+   * step is refused for an all-day idea, which never offers it.
+   */
+  async snoozeFallback(
+    fallback: FallbackReminder,
+    until: FallbackSnoozeUntil,
+  ): Promise<void> {
+    const ideaId = fallback.ideaId;
+    const allowed = fallbackSnoozeChoices(fallback).some(
+      (choice) => choice.until === until,
+    );
+    if (!ideaId || !allowed || this.busyKey) {
+      return;
+    }
+    this.busyKey = fallback.key;
+    this.actionError = null;
+    try {
+      await this.deps.snooze(ideaId, until);
+      runInAction(() => {
+        this.clearIdeaFallbacks(ideaId);
+      });
+      this.notifyIdeasChanged();
+    } catch (cause) {
+      runInAction(() => {
+        this.actionError = errorMessage(cause);
+      });
+    } finally {
+      runInAction(() => {
+        this.busyKey = null;
+      });
+    }
+  }
+
+  /**
+   * "Done" from a banner: focus the idea and let the page ask for
+   * confirmation. It never completes the idea itself.
+   */
+  confirmDoneFallback(fallback: FallbackReminder): void {
+    if (!fallback.ideaId) {
+      return;
+    }
+    this.clearIdeaFallbacks(fallback.ideaId);
+    this.focus(fallback.ideaId, true);
   }
 
   dismissMissed(): void {
@@ -219,12 +300,31 @@ export class RemindersStore {
     void this.deps.api.dismissDigest().catch(() => undefined);
   }
 
-  dismissFallback(index: number): void {
-    this.fallbacks = this.fallbacks.filter((_, at) => at !== index);
+  dismissFallback(key: string): void {
+    this.fallbacks = this.fallbacks.filter((entry) => entry.key !== key);
+    void this.deps.api.dismissFallback(key).catch(() => undefined);
   }
 
   dismissError(): void {
     this.error = null;
+  }
+
+  dismissActionError(): void {
+    this.actionError = null;
+  }
+
+  private clearIdeaFallbacks(ideaId: string): void {
+    const cleared = this.fallbacks.filter((entry) => entry.ideaId === ideaId);
+    this.fallbacks = this.fallbacks.filter((entry) => entry.ideaId !== ideaId);
+    for (const entry of cleared) {
+      void this.deps.api.dismissFallback(entry.key).catch(() => undefined);
+    }
+  }
+
+  private notifyIdeasChanged(): void {
+    for (const listener of this.ideasChanged) {
+      listener();
+    }
   }
 
   dispose(): void {

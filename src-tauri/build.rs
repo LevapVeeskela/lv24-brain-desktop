@@ -24,6 +24,9 @@ const COMMANDS: &[&str] = &[
     "reminders_settings_get",
     "reminders_settings_set",
     "reminders_dismiss_digest",
+    // In-app reminder fallbacks (Task 22, audit #26), main window only.
+    "reminders_fallbacks_get",
+    "reminders_fallback_dismiss",
     "ideas_test_notification",
     "deep_link_take",
     // Notes window (Task 18) and capture window (Task 21).

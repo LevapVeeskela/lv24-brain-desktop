@@ -10,6 +10,9 @@ export interface ConfirmDialogProps {
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Stable e2e locators; omitted from the DOM when absent. */
+  testId?: string;
+  confirmTestId?: string;
 }
 
 export function ConfirmDialog({
@@ -22,6 +25,8 @@ export function ConfirmDialog({
   busy = false,
   onConfirm,
   onCancel,
+  testId,
+  confirmTestId,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -72,6 +77,7 @@ export function ConfirmDialog({
       aria-labelledby={titleId}
       aria-modal="true"
       aria-busy={busy || undefined}
+      data-testid={testId}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) {
@@ -96,6 +102,7 @@ export function ConfirmDialog({
             type="button"
             className={`btn ${danger ? "btn-danger" : "btn-primary"}`}
             disabled={busy}
+            data-testid={confirmTestId}
             onClick={onConfirm}
           >
             {confirmLabel}

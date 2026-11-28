@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ideaFixture } from "@/test/fixtures";
 import {
+  doneConfirmTarget,
   dueTodayCount,
   filterIdeas,
   focusDrawerTarget,
@@ -175,6 +176,26 @@ describe("idea focus grouping", () => {
       focusDrawerTarget({ ...input, dismissedFocusId: "overdue" }),
     ).toBeNull();
     expect(focusDrawerTarget({ ...input, focusId: null })).toBeNull();
+  });
+
+  it("asks to confirm Done only for the open drawer of a live idea", () => {
+    const input = {
+      confirm: "done",
+      focusId: "today",
+      drawerId: "today",
+      ideas,
+    };
+    expect(doneConfirmTarget(input)?.id).toBe("today");
+    // The drawer must be the focused one; the confirm never runs on its own.
+    expect(doneConfirmTarget({ ...input, drawerId: null })).toBeNull();
+    expect(doneConfirmTarget({ ...input, drawerId: "week" })).toBeNull();
+    expect(doneConfirmTarget({ ...input, confirm: null })).toBeNull();
+    expect(doneConfirmTarget({ ...input, confirm: "yes" })).toBeNull();
+    expect(doneConfirmTarget({ ...input, focusId: null })).toBeNull();
+    // Already closed: nothing to confirm.
+    expect(
+      doneConfirmTarget({ ...input, focusId: "done", drawerId: "done" }),
+    ).toBeNull();
   });
 
   it("drops a stale ?focus param after loading", () => {

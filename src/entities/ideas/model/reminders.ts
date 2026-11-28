@@ -17,6 +17,20 @@ export const REMINDER_LEAD_LABEL_KEYS: Record<ReminderLeadPreset, MessageKey> = 
   1440: "reminders.lead.1440",
 };
 
+/**
+ * Snooze phrases in the engine `ParseIdeaUntil` grammar. "in 1h", not "1h":
+ * an hour offset needs the `in` preposition. The drawer presets and the
+ * reminder banner actions send these exact values.
+ */
+export const IDEA_SNOOZE_UNTIL = {
+  hour: "in 1h",
+  tomorrow: "tomorrow",
+  nextWeek: "next week",
+} as const;
+
+export type IdeaSnoozePhrase =
+  (typeof IDEA_SNOOZE_UNTIL)[keyof typeof IDEA_SNOOZE_UNTIL];
+
 export function isReminderLeadPreset(value: number): value is ReminderLeadPreset {
   return (REMINDER_LEAD_PRESETS as readonly number[]).includes(value);
 }

@@ -25,6 +25,8 @@
     "allow-reminders-settings-get",
     "allow-reminders-settings-set",
     "allow-reminders-dismiss-digest",
+    "allow-reminders-fallbacks-get",
+    "allow-reminders-fallback-dismiss",
     "allow-ideas-test-notification",
     "allow-deep-link-take",
     "allow-notes-window-open",

@@ -137,6 +137,26 @@ mod tests {
     }
 
     #[test]
+    fn reminder_fallbacks_are_main_only() {
+        const MAIN: &str = include_str!("../capabilities/main.json");
+        let main = permissions(MAIN);
+        for command in [
+            "allow-reminders-fallbacks-get",
+            "allow-reminders-fallback-dismiss",
+        ] {
+            assert!(main.contains(&command.to_string()), "main lacks {command}");
+            assert!(!permissions(NOTES).contains(&command.to_string()));
+            assert!(!permissions(CAPTURE).contains(&command.to_string()));
+        }
+        // Secondary windows get no reminder command at all.
+        for raw in [NOTES, CAPTURE] {
+            assert!(!permissions(raw)
+                .iter()
+                .any(|permission| permission.contains("reminders")));
+        }
+    }
+
+    #[test]
     fn only_the_main_label_is_the_main_window() {
         assert!(is_main_window("main"));
         for label in ["notes", "capture", "", "Main", "main "] {

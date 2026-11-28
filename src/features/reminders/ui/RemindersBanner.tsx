@@ -4,6 +4,7 @@ import { Notice } from "@/shared/ui/Notice";
 import { useI18n } from "@/shared/i18n";
 import { useRemindersStore } from "../model/RemindersProvider";
 import type { RemindersStore } from "../model/RemindersStore";
+import { ReminderFallbackNotice } from "./ReminderFallbackNotice";
 
 /**
  * Compact launch/missed digest and the in-app fallback for a blocked toast.
@@ -17,16 +18,18 @@ export const RemindersBanner = observer(function RemindersBanner({
   const { t } = useI18n();
   const missed = store.missed;
   const fallbacks = store.fallbacks;
+  const actionError = store.actionError;
 
-  if (!missed && fallbacks.length === 0) {
+  if (!missed && fallbacks.length === 0 && !actionError) {
     return null;
   }
 
   return (
-    <div className="reminders-banners">
+    <div className="reminders-banners" data-testid="reminders-banners">
       {missed ? (
         <Notice
           variant="info"
+          testId="reminders-missed"
           action={
             <div className="reminders-actions">
               <Button variant="link" onClick={store.openIdeas}>
@@ -47,30 +50,29 @@ export const RemindersBanner = observer(function RemindersBanner({
           </span>
         </Notice>
       ) : null}
-      {fallbacks.map((fallback, index) => (
+      {actionError ? (
         <Notice
-          key={`${fallback.ideaId ?? "unknown"}-${fallback.trigger}-${index}`}
-          variant="warning"
+          variant="error"
+          testId="reminders-action-error"
           action={
-            <div className="reminders-actions">
-              <Button
-                variant="link"
-                onClick={() => store.focus(fallback.ideaId)}
-              >
-                {t("reminders.fallbackOpen")}
-              </Button>
-              <Button
-                variant="link"
-                onClick={() => store.dismissFallback(index)}
-              >
-                {t("actions.dismiss")}
-              </Button>
-            </div>
+            <Button variant="link" onClick={store.dismissActionError}>
+              {t("actions.dismiss")}
+            </Button>
           }
         >
-          <strong>{t("reminders.fallbackTitle")}</strong>
-          <span>{fallback.title ?? t("reminders.fallbackBody")}</span>
+          <span>{t("reminders.snoozeFailed", { error: actionError })}</span>
         </Notice>
+      ) : null}
+      {fallbacks.map((fallback) => (
+        <ReminderFallbackNotice
+          key={fallback.key}
+          fallback={fallback}
+          busy={store.busyKey === fallback.key}
+          onSnooze={(until) => void store.snoozeFallback(fallback, until)}
+          onDone={() => store.confirmDoneFallback(fallback)}
+          onOpen={() => store.focus(fallback.ideaId)}
+          onDismiss={() => store.dismissFallback(fallback.key)}
+        />
       ))}
     </div>
   );
