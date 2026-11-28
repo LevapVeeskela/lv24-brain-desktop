@@ -1,7 +1,6 @@
 # Release notes - LV24 Brain Desktop 1.8.0
 
-Status: **prepared locally; not tagged, pushed or published.** Owner approval
-and the engine pin below are still required.
+Status: **published** as tag `v1.8.0` (GitHub Release, 2026-11-27).
 
 ## Scope
 

@@ -42,6 +42,80 @@ in `scripts/engine-checksums.json` (it is now the highest pinned version).
 `fetch-engine.mjs` verifies every download against that pin, so packaging is
 unblocked; do not bundle an older engine.
 
+## Notes for 1.9 (in development, no version bump yet)
+
+Desktop 1.9 ("Notes widget") is built on `feat/1.9-notes` and is not tagged. `package.json` and
+`src-tauri/Cargo.toml` still say 1.8.0; the bump happens in the release task after owner approval.
+
+- **Engine requirement.** 1.9 uses memos, `idea snooze`, `idea review` and idea proposals, so it
+  needs engine 0.29.0 or newer. Engine 0.29.0 is not released yet: its checksums are not in
+  `scripts/engine-checksums.json`, so packaging 1.9 stays blocked until the engine is tagged,
+  `engine_version` defaults in `desktop.yml` are raised, and the reviewed pin is added. The
+  vendored `localapi-v1` file and the generated client must match the released engine contract
+  (`npm run api:check`).
+- **New surface.** Notes window and tray item, quick-capture hotkey (off by default), weekly
+  Review tab, idea proposals in the Inbox, toast actions on reminders, per-window capabilities and
+  the `api_request` route guard. See [ARCHITECTURE.md](ARCHITECTURE.md) and [security.md](security.md).
+- **No new CI.** Windows, Linux and macOS packaging keep the existing manual `desktop.yml`; nothing
+  here adds a schedule, matrix or paid runner.
+
+## Manual checks before release
+
+Native behaviour cannot be proven by the unit and Rust tests. Run these on Windows from a build
+that does not share the real data: set `LV24_BRAIN_BIN` to a test engine and `BRAIN_CONFIG` to a
+temp `brain.yaml` (clear `LV24_BRAIN_CONFIG`, it takes precedence), then `npm run tauri dev`.
+The toast checks need an installed build (the plugin sets the AppUserModelID only outside
+`target\debug`). Quit the installed app first; do not wildcard-kill processes.
+
+1. **Calendar drag (WebView2).** Ideas, Calendar: create two open ideas with due dates in the
+   visible month and drag one chip onto another day. Expect the target day to highlight, the due
+   to move, and the chip to stay on the new day after a reload.
+2. **Shell ACL smoke.** The dashboard loads, a connection run streams its log, Settings,
+   Reminders, "Test notification" works and tray "New idea" opens the page. A "not allowed" error
+   means an `allow-...` entry is missing from `capabilities/main.json`.
+3. **Missed digest across restart.** With reminders on and an idea due 2 minutes ago, quit from
+   the tray and relaunch: the "missed" banner shows, shows again after a second restart, and stays
+   gone after Dismiss.
+4. **Notes window.** Tray, Notes opens a 420x520 window; a second click focuses the same window.
+   Pin ("Keep on top") survives close, reopen and restart. After a move or resize the geometry is
+   restored; a window saved on a now-missing monitor opens centered. The console has no "not
+   allowed" errors.
+5. **Notes context delivery.** In the main DevTools run
+   `await window.__TAURI_INTERNALS__.invoke("notes_window_open", {context: "idea:idea-x"})`:
+   notes opens and `[data-testid="notes-shell-root"]` has `data-context="idea:idea-x"`. A context
+   such as `idea:../x` rejects with "invalid notes context" and changes nothing. With notes
+   visible, `project:lv24.by` arrives once the window is focused. In the notes DevTools,
+   `notes_window_take_context` then returns `null`. The production bundle opens `#/notes`, not a
+   blank page.
+6. **Tray Quit with notes open.** Tray, Quit with notes (and the capture bar) open or hidden: all
+   windows close, the process exits, no `lv24-brain-desktop.exe` from the build stays in Task
+   Manager, the dev engine stops, and the hotkey is released for other apps.
+7. **Hotkey from another app.** Settings, Quick capture is off: `Ctrl+Alt+Space` does nothing.
+   Turn it on, focus Notepad or a browser, press it 20 times: the 480x64 bar appears centered on
+   the monitor under the mouse and stays; type `Call the dentist tomorrow 9:00`, Enter, expect
+   "Captured" and a new idea due tomorrow 09:00 with source `desktop`. Esc and clicking another
+   app hide the bar. With the engine stopped, Enter shows "Not saved" and keeps the text.
+8. **Hotkey conflict.** Bind `Ctrl+Shift+K` in another tool, enter it in Settings and Apply:
+   a red "already used" message appears and the toggle turns off. `Shift+K` asks for a modifier,
+   `Ctrl+Alt` and an empty field are invalid. A restart while another app owns the shortcut shows
+   the conflict and keeps the toggle off.
+9. **Turning off with an invalid field.** Type `Shift+` (error shown), then switch the toggle off:
+   it turns off, the hotkey stops working and, after a restart, the field shows the last valid
+   shortcut. While changing the shortcut, keep pressing `Ctrl+Alt+Space`: the app never freezes.
+10. **Windows toast buttons (installed build).** A timed idea due in 2 minutes: the toast has
+    Snooze 1h, Tomorrow and Done... Snooze moves the due by 1 hour (Ideas refreshes, no second
+    toast for the old due, exactly one an hour later); Tomorrow keeps the time of day; Done...
+    opens the drawer with "Mark this idea as done?" (Cancel leaves it open). An all-day idea shows
+    Tomorrow and Done... only. A body click opens the idea without a prompt. With titles hidden the
+    toast reads "Idea reminder" with the same buttons. With the engine paused, Snooze fails, logs a
+    warning and opens the idea.
+11. **Known Windows limits (expect, do not file).** A button clicked from the Action Center may not
+    be reported, and blocking notifications in Windows Settings queues no in-app banner, because
+    the plugin always reports Granted. The banner is covered by tests and the design preview
+    (`reminders=fallback`).
+12. **Settings file.** `settings.json` holds `captureEnabled`, `captureShortcut`,
+    `notesAlwaysOnTop` and `notesGeometry`, and the logs never contain an idea or memo title.
+
 Unsigned build jobs add `src-tauri/tauri.unsigned.conf.json`
 (`createUpdaterArtifacts: false`) and do not need signing secrets.
 

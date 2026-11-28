@@ -55,6 +55,32 @@ This document records the boundary and the accepted residual risks.
 - **Single instance.** One shell per user session; agent duplication is also
   prevented by the engine's per-data-dir OS lock.
 
+## Notes widget and quick capture (1.9, in development)
+
+- **Window permission boundaries.** `main`, `notes` and `capture` each have their own capability
+  file. The secondary windows get no `core:event` permission, no reminder or settings command,
+  and no plugin API; the `notes` window has only its own window commands and
+  `notes_window_take_context`, and `capture` only `capture_window_hide`. A Rust test fails if
+  either file gains a `core:event*` permission, `core:default` or a `global-shortcut` permission.
+- **Per-window route guard.** `api_request` decides by the IPC window label, never by the payload,
+  and fails closed on an unknown label. `main` keeps the full `/v1/` surface, `notes` is limited
+  to the memo routes, `GET /v1/ideas/{idea-id}` and `GET /v1/projects`, and `capture` to
+  `POST /v1/ideas`. Record ids must carry their kind prefix, so literal sibling routes cannot be
+  passed as ids. The notes context handed to the window is validated (fixed prefixes, id charset,
+  at most 200 characters) so it cannot carry a path or markup into the page.
+- **System-wide hotkey (opt-in).** Quick capture registers one global shortcut with the OS through
+  the Tauri global-shortcut plugin, only after the user enables it in Settings (off by default,
+  `Ctrl+Alt+Space`). The app receives presses of that one combination, not other keystrokes.
+  Registration happens in Rust only: no webview has the plugin API. A shortcut with no Ctrl, Alt or
+  Win modifier is refused, a conflict with another app turns the setting off, and the idea text
+  never goes through logs.
+- **`X-Brain-Client: desktop`.** The Rust HTTP client adds this header to every proxied request so
+  the engine records `source: desktop` on memos. It is an attribution label, not authentication:
+  the bearer token remains the only credential, and the webview cannot set or read either.
+- **Memos are personal.** The engine keeps memos out of context and default search, and an agent
+  cannot overwrite a human memo without the revision it read; the desktop edits through
+  compare-and-swap and, on a conflict, keeps the local text instead of overwriting.
+
 ## Process cleanup on Windows
 
 When a restart needs a clean slate, stop only the exact `lv24-brain-desktop.exe`

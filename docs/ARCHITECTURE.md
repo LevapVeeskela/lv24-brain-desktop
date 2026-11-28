@@ -76,6 +76,10 @@ Errors and events carry the URL without a token.
 | Watchdog / lifecycle | Detect a dead or hung UI, restart hints, unclean-session diagnostics | `src-tauri/src/watchdog.rs`, `lifecycle.rs` | local files |
 | Desktop settings | `paused`, optional config path, locale/update preferences | `src-tauri/src/settings.rs`, `src/shared/…/settings` | Tauri app config dir |
 | Reminders | Due-time scheduler, lead times, quiet hours, missed digest, native notifications with Snooze 1h / Tomorrow / Done actions (Done only opens a confirm), in-app fallback banners kept in Rust state | `src-tauri/src/reminders.rs` | app config + OS notifications |
+| Windows | Labels `main`, `notes`, `capture`, one capability file per label, hide-on-close, Quit closes all | `src-tauri/src/windows.rs`, `src-tauri/capabilities/*.json` | Tauri windows |
+| Route guard | Per-window allowlist for `api_request`, keyed on the IPC window label | `src-tauri/src/api/guard.rs` | in-process |
+| Notes window | Lazily created `notes` window (420x520, min 320x360), pin and geometry, take-once context | `src-tauri/src/notes_window.rs` | `settings.json` (`notesAlwaysOnTop`, `notesGeometry`) |
+| Quick capture | Opt-in global shortcut and the frameless `capture` bar | `src-tauri/src/capture_window.rs` | `settings.json` (`captureEnabled`, `captureShortcut`) |
 | Typed client | `openapi-fetch` over a Tauri `fetch` replacement | `src/shared/api/`, `generated/schema.d.ts` | in-process |
 | FSD UI | Routes, widgets, features and stores for every screen | `src/main.tsx`, `src/app/App.tsx` | WebView memory |
 | i18n | Typed `en`/`ru`/`zh` dictionaries with key-parity tests | `src/shared/i18n/messages/` | local storage |
@@ -131,6 +135,80 @@ so a partial update never replaces the whole object.
 | `run-log` / `run-log-end` | proxied SSE frame / stream completion |
 | `update-progress` | updater download progress |
 | `connection-auth` | bounded engine OAuth stdout/stderr |
+
+### Windows, capabilities and the route guard
+
+The app has three windows. `main` is the full shell; `notes` and `capture` are small secondary
+windows that load the same bundle on a hash route (`index.html#/notes`, `index.html#/capture`).
+All three hide on close while the app runs (the tray owns the app lifetime); the tray Quit lets
+the close through and every window closes with the process.
+
+| Label | Capability file | What it may do |
+|---|---|---|
+| `main` | `capabilities/main.json` | `core:default`, notifications and every app command (engine, updates, reminders, capture settings, opening the notes window) |
+| `notes` | `capabilities/notes.json` | `core:window:default`, `api_request`, `ui_ready`, the three `notes_window_*` commands and `notes_window_take_context` |
+| `capture` | `capabilities/capture.json` | `core:window:default`, `api_request`, `ui_ready`, `capture_window_hide` |
+
+- **No events in secondary windows.** Neither capability grants a `core:event` permission, and a
+  Rust test fails if one appears. Tauri also hands a targeted event to any JS listener registered
+  with the default `Any` target, so the guarantee is "no `listen` permission", not routing. Events
+  such as `engine-status`, `oauth-callback` and the reminder events go to `main` only
+  (`windows::emit_main`).
+- **Notes context is pulled, not pushed.** The main window (and the tray) calls
+  `notes_window_open` with a context such as `idea:<id>`,
+  `memo:<id>`, `record:<id>` or `project:<id>`. Rust validates the shape (at most 200 characters,
+  fixed prefixes, id charset) and parks it in `NotesWindowState`. The notes window takes it once
+  with `notes_window_take_context` on mount and each time it regains focus, and exposes it as
+  `data-context` on `notes-shell-root`.
+- **`api_request` guard.** The window label comes from the IPC origin (the `WebviewWindow`
+  argument), never from the payload. After the existing method and `/v1/` path checks, `guard.rs`
+  applies the label's policy and fails closed on an unknown label:
+  `main` keeps the full `/v1/` surface; `notes` may call only `GET|POST /v1/memos`,
+  `GET|PATCH|DELETE /v1/memos/{memo-id}`, `POST /v1/memos/{memo-id}/restore`,
+  `GET /v1/ideas/{idea-id}` and `GET /v1/projects`; `capture` may call only `POST /v1/ideas`.
+  Ids must carry the right prefix, so `/v1/ideas/review` or `/v1/ideas/brief` never pass as an id.
+- **Lightweight entries.** `App` reads the window label before any store exists. `NotesApp` and
+  `CaptureApp` render their own small shells with i18n and feedback providers and never build
+  `RootStore`, whose stores call `listen()`. The locale comes from the same local storage the main
+  window writes. `ui_ready` marks the main UI as alive only when called from `main`.
+- **Engine attribution.** Every proxied request carries `X-Brain-Client: desktop`, so memos created
+  in the app get `source: desktop`. Notes writes are made as a human; the engine never lets an
+  agent overwrite them blindly (memo CAS, see the engine `memos.md`).
+
+### Reminders: toast actions and fallbacks
+
+The scheduler runs in Rust (`reminders.rs`) and never depends on a webview.
+
+- **Toast actions.** A timed or undated idea toast offers Snooze 1h, Tomorrow and Done...; an
+  all-day idea offers Tomorrow and Done... only, so it stays all-day. Snooze calls
+  `POST /v1/ideas/{id}/snooze` with the fixed phrases `in 1h` or `tomorrow` and then emits
+  `ideas-changed` to `main`. Done never completes anything by itself: it focuses the main window
+  and opens the idea with a confirm prompt. A click on the toast body focuses main and opens the
+  idea. A failed snooze is logged and falls back to opening the idea.
+- **Fallbacks in Rust memory.** When the OS refuses a toast (permission denied or a send error),
+  the reminder becomes a `FallbackReminder` kept in Rust state (at most 10, newest last, folded by
+  watermark key, no title when titles are hidden). Main reads them with `reminders_fallbacks_get`
+  on mount, so a webview reload does not lose them, and dismisses them with
+  `reminders_fallback_dismiss`. Only `main` has these commands.
+- **Windows limitation.** The pinned notification plugin always reports `Granted` and shows the
+  toast on a background thread that drops a WinRT error, so on Windows desktop the fallback is
+  effectively never chosen and the banner is not shown even when notifications are blocked in
+  Windows Settings. Clicks on a toast that already moved to the Action Center may not be reported
+  either. Detecting a blocked toast (`ToastNotifier.Setting`) is a follow-up.
+
+### Global shortcut (quick capture)
+
+- **Off by default and registered in Rust only.** Nothing is registered system-wide until the user
+  enables Quick capture in Settings. The default accelerator is `Ctrl+Alt+Space`. No webview has a
+  `global-shortcut` permission; `main` only reads and writes the two settings through
+  `capture_settings_get` / `capture_settings_set`.
+- **Validation.** Empty, unparsable or modifier-less accelerators (no Ctrl, Alt or Win) are refused
+  with `empty`, `invalid` or `modifier`. A shortcut that the OS refuses because another app owns it
+  is reported as `conflict`, turns the setting off and unregisters the old one, so the registered
+  shortcut always matches the persisted `captureEnabled` flag.
+- **Behaviour.** The press shows a 480x64 frameless bar centered on the monitor under the mouse;
+  Enter posts the idea (`POST /v1/ideas`, the capture route's only permission), Esc or losing
+  focus hides it. The idea text never goes through Rust logs. Quit unregisters the shortcut.
 
 ## 4. Key flows
 
@@ -285,6 +363,11 @@ Non-negotiables:
    `global.css` and slice style files).
 8. Cleanup targets the exact desktop executable or PID; wildcard process kills
    are forbidden because other LV24 apps may run at the same time.
+9. Secondary windows (`notes`, `capture`) get no `core:event` permission, no reminder or settings
+   command and only their allowlisted `api_request` routes; the allowlist is keyed on the IPC
+   window label and fails closed.
+10. The system-wide shortcut is opt-in, registered only by Rust, and always mirrors the persisted
+    `captureEnabled` flag.
 
 Degraded modes:
 

@@ -24,8 +24,8 @@ runner and background agent that you can inspect and control from one window.
 
 | Item | Value |
 |---|---|
-| Version | 1.8.0 (`package.json`, `src-tauri/Cargo.toml`; tag `v1.8.0` after owner approval) |
-| Ship state | Release prepared locally, not tagged or published. Packaged builds target engine 0.28.0, whose checksums are pinned |
+| Version | 1.8.0 published (tag `v1.8.0`, GitHub Release 2026-11-27; `package.json`, `src-tauri/Cargo.toml`). 1.9 (Notes widget) is in progress on `feat/1.9-notes`, not tagged |
+| Ship state | 1.8.0 is public and targets engine 0.28.0, whose checksums are pinned. 1.9 will need engine 0.29.0 (unreleased); see [docs/release.md](docs/release.md) |
 | Visibility | Public |
 | Repo | <https://github.com/LevapVeeskela/lv24-brain-desktop> |
 | Prod | Desktop installers from GitHub Releases (owner-gated); no web deployment |
