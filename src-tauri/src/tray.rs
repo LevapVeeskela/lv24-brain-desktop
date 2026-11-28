@@ -28,6 +28,8 @@ pub fn create(app: &AppHandle, supervisor: Arc<Supervisor>) -> tauri::Result<()>
             "today" => crate::reminders::open_ideas(app, None),
             "restart" => {
                 crate::lifecycle::record(app, crate::lifecycle::Event::TrayQuit, None);
+                // Like Quit: save a still-debounced notes window move first.
+                crate::notes_window::flush_geometry(app);
                 app.restart();
             }
             "quit" => {

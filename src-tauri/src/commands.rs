@@ -245,6 +245,9 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
         .await
         .map_err(|err| err.to_string())?;
     lifecycle::expect_updater_restart(&app, Event::UpdaterInstall);
+    // The Windows installer exits the process from `install`; save a
+    // still-debounced notes window move first, as `request_quit` does.
+    crate::notes_window::flush_geometry(&app);
     if let Err(err) = update.install(&bytes) {
         lifecycle::record(&app, Event::UpdaterInstallFailed, None);
         supervisor.resume_after_update_failure(was_paused).await;
