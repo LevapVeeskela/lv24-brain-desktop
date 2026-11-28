@@ -5,7 +5,35 @@ import { Button } from "./Button";
 type Variant = "success" | "error";
 /** Optional inline action, such as Undo; running it also dismisses the message. */
 export interface FeedbackAction { label: string; run: () => void }
-interface Message { id: number; text: string; variant: Variant; action?: FeedbackAction; onDismiss?: () => void }
+export interface FeedbackMessage { id: number; text: string; variant: Variant; action?: FeedbackAction; onDismiss?: () => void }
+type Message = FeedbackMessage;
+/** Most messages shown at once; the oldest is dropped first. */
+const MAX_MESSAGES = 4;
+
+/**
+ * Adds `incoming` unless the same message is already shown. "Same" includes
+ * the action and the dismiss callback by identity, so two callers that show
+ * the same text keep their own Undo/Dismiss and one caller's dismiss cannot
+ * remove the other's message.
+ */
+export function enqueueFeedback(
+  current: readonly FeedbackMessage[],
+  incoming: Omit<FeedbackMessage, "id">,
+  nextId: number,
+): { messages: FeedbackMessage[]; id: number } {
+  const existing = current.find(
+    (item) =>
+      item.text === incoming.text &&
+      item.variant === incoming.variant &&
+      item.action === incoming.action &&
+      item.onDismiss === incoming.onDismiss,
+  );
+  if (existing) return { messages: [...current], id: existing.id };
+  return {
+    messages: [...current.slice(-(MAX_MESSAGES - 1)), { ...incoming, id: nextId }],
+    id: nextId,
+  };
+}
 interface FeedbackChannel {
   /** Returns the message id, so a caller can dismiss a message that went stale. */
   /** `onDismiss` runs when the viewer presses Dismiss (not on a stale cleanup). */
@@ -26,12 +54,12 @@ export function FeedbackProvider({ children }: PropsWithChildren) {
   }, []);
   const notify = useCallback((message: string, variant: Variant = "success", action?: FeedbackAction, onDismiss?: () => void) => {
     const current = messagesRef.current;
-    const existing = current.find((item) => item.text === message && item.variant === variant);
-    if (existing) return existing.id;
-    nextId.current += 1;
-    const id = nextId.current;
-    commit([...current.slice(-3), { id, text: message, variant, action, onDismiss }]);
-    return id;
+    const next = enqueueFeedback(current, { text: message, variant, action, onDismiss }, nextId.current + 1);
+    if (next.id > nextId.current) {
+      nextId.current = next.id;
+      commit(next.messages);
+    }
+    return next.id;
   }, [commit]);
   const dismiss = useCallback((id: number) => {
     commit(messagesRef.current.filter((message) => message.id !== id));
