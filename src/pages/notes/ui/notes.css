@@ -49,9 +49,16 @@
   min-width: 0;
 }
 
-/* The header select replaces the side list only in narrow windows. */
-.notes-list-select {
+/* The header selects replace the side list and the filter buttons only in narrow windows. */
+.notes-list-select,
+.notes-filter-select,
+.notes-new-icon {
   display: none;
+}
+
+.notes-context {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .notes-layout {
@@ -238,16 +245,34 @@
 }
 
 @media (max-width: 559px) {
-  .notes-shell-body {
-    padding: var(--space-2);
+  .notes-filters {
+    display: none;
+  }
+
+  .notes-filter-select {
+    display: block;
+    flex: 0 1 9rem;
+    min-width: 0;
   }
 
   .notes-list-select {
     display: block;
+    flex: 1 1 8rem;
+    min-width: 0;
   }
 
+  .notes-filter-select .input,
   .notes-list-select .input {
     width: 100%;
+  }
+
+  .notes-search {
+    flex: 1 1 6rem;
+  }
+
+  .notes-search-row,
+  .notes-pick-row {
+    flex-wrap: nowrap;
   }
 
   .notes-layout {
@@ -266,6 +291,75 @@
 
   .notes-list-pane:not(:has(.notice, .loading-state)) {
     display: none;
+  }
+}
+
+/* Very narrow (about 200 % zoom): "New note" becomes a "+" with the label as its name. */
+@media (max-width: 359px) {
+  .notes-new-icon {
+    display: inline;
+  }
+
+  .notes-new-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .notes-search-row {
+    flex-wrap: wrap;
+  }
+}
+
+/* Short windows (the 420×520 default included): one-line context, fewer rows. */
+@media (max-height: 600px) {
+  .notes-page,
+  .notes-toolbar {
+    gap: var(--space-2);
+  }
+
+  .notes-context {
+    white-space: nowrap;
+  }
+
+  .notes-shortcuts {
+    display: none;
+  }
+
+  .notes-editor-pane .notes-textarea,
+  .notes-editor-pane .notes-preview {
+    min-height: 6rem;
+  }
+}
+
+/*
+ * Very short windows (320×360, 200 % zoom): the note picker and the editor
+ * come first; context, filters and search follow below them.
+ */
+@media (max-height: 420px) {
+  .notes-toolbar {
+    display: contents;
+  }
+
+  .notes-pick-row {
+    order: 1;
+  }
+
+  .notes-layout {
+    order: 2;
+  }
+
+  .notes-context {
+    order: 3;
+  }
+
+  .notes-filters,
+  .notes-search-row {
+    order: 4;
   }
 }
 

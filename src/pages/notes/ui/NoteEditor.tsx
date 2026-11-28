@@ -73,6 +73,11 @@ const EditorNotices = observer(function EditorNotices({ store }: { store: NotesS
       {store.errorKind === "failed" && store.saveError ? (
         <Notice variant="error">{t("notes.error.failed", { error: store.saveError })}</Notice>
       ) : null}
+      {store.trashBlocked ? (
+        <div data-testid="notes-trash-blocked">
+          <Notice variant="warning">{t("notes.trashBlocked")}</Notice>
+        </div>
+      ) : null}
       {store.limitHit ? (
         <div data-testid="notes-limit-hit">
           <Notice variant="error">{t("notes.limitHit")}</Notice>

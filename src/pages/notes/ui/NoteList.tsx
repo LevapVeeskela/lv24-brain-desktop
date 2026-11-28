@@ -28,14 +28,25 @@ function onOptionKey(event: KeyboardEvent<HTMLLIElement>, open: () => void): voi
   if (sibling instanceof HTMLElement) sibling.focus();
 }
 
-function NoteOption({ memo, selected, onOpen }: { memo: Memo; selected: boolean; onOpen: () => void }) {
+function NoteOption({
+  memo,
+  selected,
+  focusable,
+  onOpen,
+}: {
+  memo: Memo;
+  selected: boolean;
+  /** The one option in the Tab order: the selected one, else the first. */
+  focusable: boolean;
+  onOpen: () => void;
+}) {
   const { t, locale } = useI18n();
   const when = memo.updatedAt ?? memo.createdAt;
   return (
     <li
       role="option"
       aria-selected={selected}
-      tabIndex={selected ? 0 : -1}
+      tabIndex={focusable ? 0 : -1}
       className="notes-item"
       data-testid="notes-item"
       onClick={onOpen}
@@ -56,6 +67,7 @@ function NoteOption({ memo, selected, onOpen }: { memo: Memo; selected: boolean;
 export const NoteList = observer(function NoteList({ store }: { store: NotesStore }) {
   const { t } = useI18n();
   const open = (id: string) => () => void store.select(id);
+  const anySelected = store.items.some((memo) => memo.id === store.selectedId);
   return (
     <div className="notes-list-pane">
       {store.problems.length > 0 ? (
@@ -66,8 +78,14 @@ export const NoteList = observer(function NoteList({ store }: { store: NotesStor
       ) : null}
       {store.loading && !store.loaded ? <Loading label={t("notes.loading")} /> : null}
       <ul role="listbox" aria-label={t("notes.list")} className="notes-list" data-testid="notes-list">
-        {store.items.map((memo) => (
-          <NoteOption key={memo.id} memo={memo} selected={memo.id === store.selectedId} onOpen={open(memo.id)} />
+        {store.items.map((memo, index) => (
+          <NoteOption
+            key={memo.id}
+            memo={memo}
+            selected={memo.id === store.selectedId}
+            focusable={memo.id === store.selectedId || (!anySelected && index === 0)}
+            onOpen={open(memo.id)}
+          />
         ))}
       </ul>
       {store.loaded && store.items.length === 0 ? (

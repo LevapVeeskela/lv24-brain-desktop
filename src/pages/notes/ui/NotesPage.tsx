@@ -5,6 +5,7 @@ import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { useFeedback } from "@/shared/ui/Feedback";
 import { Input } from "@/shared/ui/Input";
+import { Select } from "@/shared/ui/Select";
 import { hideAfterFlush, notesKeyAction } from "../model/keyboard";
 import { NOTES_FILTERS, NOTES_UNDO_MS, type NotesFilter, type NotesStore } from "../model/NotesStore";
 import { contextLabel, filterLabel, memoTitle } from "./labels";
@@ -64,6 +65,8 @@ export const NotesPage = observer(function NotesPage({
 }) {
   const { t } = useI18n();
   useTrashUndo(store);
+  const filters = visibleFilters(store);
+  const context = contextLabel(store.context, store.contextTitle, t);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const action = notesKeyAction(event);
@@ -82,11 +85,11 @@ export const NotesPage = observer(function NotesPage({
   return (
     <div className="notes-page" data-testid="notes-page-root" onKeyDown={onKeyDown}>
       <div className="notes-toolbar">
-        <p className="notes-context" data-testid="notes-context">
-          {contextLabel(store.context, store.contextTitle, t)}
+        <p className="notes-context" data-testid="notes-context" title={context}>
+          {context}
         </p>
         <div className="notes-filters" role="group" aria-label={t("notes.filters")}>
-          {visibleFilters(store).map((filter) => (
+          {filters.map((filter) => (
             <Button
               key={filter}
               variant="ghost"
@@ -98,7 +101,22 @@ export const NotesPage = observer(function NotesPage({
             </Button>
           ))}
         </div>
-        <div className="notes-toolbar-row">
+        <div className="notes-toolbar-row notes-search-row">
+          {/* Narrow windows: the filter buttons collapse into this select. */}
+          <label className="notes-filter-select">
+            <span className="sr-only">{t("notes.filters")}</span>
+            <Select
+              value={store.filter}
+              onChange={(event) => void store.setFilter(event.target.value as NotesFilter)}
+              data-testid="notes-filter-select"
+            >
+              {filters.map((filter) => (
+                <option key={filter} value={filter}>
+                  {filterLabel(filter, store.context, t)}
+                </option>
+              ))}
+            </Select>
+          </label>
           <Input
             type="search"
             className="notes-search"
@@ -108,11 +126,19 @@ export const NotesPage = observer(function NotesPage({
             aria-label={t("notes.search")}
             data-testid="notes-search"
           />
-          <Button onClick={() => void store.newNote()} data-testid="notes-new">
-            {t("notes.new")}
+        </div>
+        <div className="notes-toolbar-row notes-pick-row">
+          <NoteListSelect store={store} />
+          <Button
+            className="notes-new"
+            onClick={() => void store.newNote()}
+            title={t("notes.new")}
+            data-testid="notes-new"
+          >
+            <span className="notes-new-icon" aria-hidden="true">+</span>
+            <span className="notes-new-label">{t("notes.new")}</span>
           </Button>
         </div>
-        <NoteListSelect store={store} />
       </div>
       <div className="notes-layout">
         <NoteList store={store} />

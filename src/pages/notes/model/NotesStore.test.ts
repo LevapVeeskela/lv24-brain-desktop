@@ -325,3 +325,84 @@ describe("NotesStore context and filters", () => {
     expect(source.list).toHaveBeenLastCalledWith(expect.objectContaining({ query: "pricing", status: "trashed" }));
   });
 });
+
+describe("NotesStore fix round 1", () => {
+  it("creates a pending draft in the context it was typed in, not the next one", async () => {
+    const source = spySource(createFakeMemosSource({ now }));
+    const store = new NotesStore({ source });
+    await store.applyContext("idea:idea-A");
+    store.editBody("about A");
+    await store.applyContext("idea:idea-B");
+    expect(source.create).toHaveBeenCalledTimes(1);
+    expect(source.create.mock.calls[0][0]).toMatchObject({ ideaId: "idea-A", body: "about A" });
+    expect(store.context).toEqual({ kind: "idea", id: "idea-B" });
+    expect(store.draft.body).toBe("");
+  });
+
+  it("defers a context switch while the draft cannot be saved, then applies it", async () => {
+    const source = spySource(createFakeMemosSource({ now, projects: [] }));
+    const store = new NotesStore({ source });
+    store.editBody("global thought");
+    await store.saveNow();
+    expect(store.personalConfirm).toBe(true);
+
+    await store.applyContext("idea:idea-B");
+    expect(store.context).toEqual({ kind: "global" });
+    expect(store.draft.body).toBe("global thought");
+
+    await store.confirmCreatePersonal();
+    expect(source.create.mock.calls[1][0]).toMatchObject({ body: "global thought", createPersonal: true });
+    expect(source.create.mock.calls[1][0].ideaId).toBeUndefined();
+    expect(store.context).toEqual({ kind: "idea", id: "idea-B" });
+  });
+
+  it("undo after trash keeps text typed into the blank draft", async () => {
+    const { source, store } = await selected();
+    const id = store.selectedId!;
+    await store.trashSelected();
+    store.editBody("new words");
+    await store.undoTrash();
+    expect(source.create).toHaveBeenCalledWith(expect.objectContaining({ body: "new words" }));
+    expect(store.selectedId).toBe(id);
+    expect(store.dirty).toBe(false);
+  });
+
+  it("Keep mine after a pin conflict re-sends the pin and clears the state", async () => {
+    const { fake, source, store } = await selected();
+    const theirs = fake.touch(store.selectedId!, "theirs");
+    await store.togglePin();
+    expect(store.saveState).toBe("conflict");
+    await store.keepMine();
+    expect(source.update).toHaveBeenCalledTimes(2);
+    expect(source.update.mock.calls[1][1]).toMatchObject({ pinned: true, expectedUpdatedAt: theirs.updatedAt });
+    expect(store.dirty).toBe(false);
+    expect(store.conflict).toBeNull();
+    expect(store.saveState).toBe("saved");
+    expect(store.selected?.pinned).toBe(true);
+    expect(store.draft.body).toBe("theirs");
+  });
+
+  it("asks again for the personal project on the next create after a confirmed one", async () => {
+    const source = spySource(createFakeMemosSource({ now, projects: [] }));
+    const store = new NotesStore({ source });
+    store.editBody("first");
+    await store.saveNow();
+    await store.confirmCreatePersonal();
+    await store.newNote();
+    store.editBody("second");
+    await store.saveNow();
+    expect(source.create.mock.calls[2][0].createPersonal).toBeUndefined();
+  });
+
+  it("explains why trash is refused while the text cannot be saved", async () => {
+    const { fake, source, store } = await selected();
+    fake.touch(store.selectedId!, "theirs");
+    store.editBody("mine");
+    await store.saveNow();
+    await store.trashSelected();
+    expect(source.trash).not.toHaveBeenCalled();
+    expect(store.trashBlocked).toBe(true);
+    store.takeTheirs();
+    expect(store.trashBlocked).toBe(false);
+  });
+});

@@ -3,7 +3,27 @@ import { useI18n } from "@/shared/i18n";
 import { Button } from "@/shared/ui/Button";
 import type { NotesWindowApi } from "../api/notesWindowApi";
 
-/** Pin (always on top) and hide for the notes window header. */
+function PinIcon() {
+  return (
+    <svg className="notes-window-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M9 3h6l-1 6 3 3H7l3-3-1-6zM12 12v9" />
+    </svg>
+  );
+}
+
+function HideIcon() {
+  return (
+    <svg className="notes-window-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+/**
+ * Pin (always on top) and hide for the notes window header. In very narrow
+ * windows (200 % zoom) the labels are visually hidden and the icons remain;
+ * the label stays the accessible name and the tooltip.
+ */
 export function NotesWindowControls({ api }: { api: NotesWindowApi }) {
   const { t } = useI18n();
   const [pinned, setPinned] = useState(false);
@@ -51,11 +71,19 @@ export function NotesWindowControls({ api }: { api: NotesWindowApi }) {
         disabled={busy}
         onClick={() => void togglePin()}
         data-testid="notes-window-pin"
+        title={t("notesWindow.pin")}
       >
-        {t("notesWindow.pin")}
+        <PinIcon />
+        <span className="notes-window-label">{t("notesWindow.pin")}</span>
       </Button>
-      <Button variant="ghost" onClick={hide} data-testid="notes-window-hide">
-        {t("notesWindow.hide")}
+      <Button
+        variant="ghost"
+        onClick={hide}
+        data-testid="notes-window-hide"
+        title={t("notesWindow.hide")}
+      >
+        <HideIcon />
+        <span className="notes-window-label">{t("notesWindow.hide")}</span>
       </Button>
     </div>
   );

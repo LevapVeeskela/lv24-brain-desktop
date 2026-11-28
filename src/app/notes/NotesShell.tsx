@@ -64,7 +64,7 @@ export function NotesShell({
       data-context={context ?? undefined}
     >
       <header className="notes-shell-header">
-        <h1 className="notes-shell-title">{t("notesWindow.placeholder")}</h1>
+        <h1 className="notes-shell-title">{t("notesWindow.title")}</h1>
         <NotesWindowControls api={api} />
       </header>
       <main className="notes-shell-body" data-testid="notes-shell-body">

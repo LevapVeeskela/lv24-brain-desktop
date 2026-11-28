@@ -39,11 +39,15 @@ export interface NotesDraft {
   body: string;
 }
 
+/** The request that hit the conflict; "Keep mine" replays exactly this one. */
+export type NotesConflictOp = { kind: "text" } | { kind: "pin"; pinned: boolean };
+
 export interface NotesConflict {
   /** The stored memo; undefined when it could not be read back. */
   theirs?: Memo;
   /** The stored `updated_at` that "Keep mine" sends. */
   currentRevision?: string;
+  op: NotesConflictOp;
 }
 
 /** Idea lookup for the context header (`GET /v1/ideas/{id}` only). */
@@ -58,12 +62,20 @@ export interface NotesStoreDeps {
   searchMs?: number;
 }
 
+/** Links a new memo gets on create; fixed when its draft starts. */
+interface DraftAnchor {
+  ideaId?: string;
+  recordId?: string;
+  projectId?: string;
+}
+
 interface SaveJob {
   memoId: string | null;
   draftKey: number;
   version: number;
   title: string;
   body: string;
+  anchor: DraftAnchor;
 }
 
 type PrivateKeys =
@@ -78,7 +90,9 @@ type PrivateKeys =
   | "listSeq"
   | "draftKey"
   | "version"
-  | "createPersonal";
+  | "createPersonal"
+  | "draftAnchor"
+  | "deferredRaw";
 
 /**
  * State of the notes widget. Edits stay in an in-memory draft; a debounced
@@ -116,6 +130,8 @@ export class NotesStore {
   limitHit = false;
   preview = false;
   lastTrashed: Memo | null = null;
+  /** Trash or undo was refused because the current text cannot be saved yet. */
+  trashBlocked = false;
 
   private readonly deps: NotesStoreDeps;
   private chain: Promise<void> = Promise.resolve();
@@ -131,6 +147,10 @@ export class NotesStore {
   private draftKey = 0;
   private version = 0;
   private createPersonal = false;
+  /** The context the current draft was started in; a create uses it. */
+  private draftAnchor: DraftAnchor = {};
+  /** A context that arrived while the draft could not be saved. */
+  private deferredRaw: string | null = null;
 
   constructor(deps: NotesStoreDeps) {
     this.deps = deps;
@@ -149,6 +169,8 @@ export class NotesStore {
         draftKey: false,
         version: false,
         createPersonal: false,
+        draftAnchor: false,
+        deferredRaw: false,
       },
       { autoBind: true },
     );
@@ -228,6 +250,14 @@ export class NotesStore {
     if (raw === this.lastRaw) return;
     const parsed = parseNotesContext(raw);
     if (!parsed) return;
+    // Save the current draft in ITS context before anything switches. Text
+    // that cannot be saved yet keeps the old context; the new one is applied
+    // once the conflict or the personal-project question is resolved.
+    if (!(await this.leaveDraft())) {
+      this.deferredRaw = raw;
+      return;
+    }
+    this.deferredRaw = null;
     this.lastRaw = raw;
     const { context, memoId } = parsed;
     this.context = context;
@@ -336,6 +366,7 @@ export class NotesStore {
     this.selected = null;
     this.draft = { title: "", body: "" };
     this.draftKey += 1;
+    this.draftAnchor = this.currentAnchor();
     this.saveState = "idle";
   }
 
@@ -396,9 +427,13 @@ export class NotesStore {
     }
     this.revisions.set(id, revision);
     this.conflict = null;
+    this.trashBlocked = false;
     this.saveState = "idle";
-    this.dirty = true;
+    if (conflict.op.kind === "pin") {
+      await this.sendPin(id, conflict.op.pinned);
+    }
     await this.flush();
+    await this.resumeDeferredContext();
   }
 
   /** Conflict: drop the local text in favour of the stored memo. */
@@ -407,6 +442,7 @@ export class NotesStore {
     if (!theirs) return;
     this.showMemo(theirs);
     this.upsertItem(theirs);
+    void this.resumeDeferredContext();
   }
 
   async confirmCreatePersonal(): Promise<void> {
@@ -414,6 +450,7 @@ export class NotesStore {
     this.createPersonal = true;
     this.errorKind = null;
     await this.flush();
+    await this.resumeDeferredContext();
   }
 
   cancelCreatePersonal(): void {
@@ -425,22 +462,29 @@ export class NotesStore {
   async togglePin(): Promise<void> {
     const memo = this.selected;
     if (!memo || !this.editable || this.blocked) return;
-    const pinned = !memo.pinned;
+    await this.sendPin(memo.id, !memo.pinned);
+  }
+
+  /** Queues a pin change; a memo without pending text also takes the stored text. */
+  private sendPin(id: string, pinned: boolean): Promise<void> {
     this.chain = this.chain.then(async () => {
-      const revision = this.revisions.get(memo.id);
+      const revision = this.revisions.get(id);
       if (!revision) return;
       try {
-        const next = await this.deps.source.update(memo.id, { expectedUpdatedAt: revision, pinned });
+        const next = await this.deps.source.update(id, { expectedUpdatedAt: revision, pinned });
         runInAction(() => {
           this.rememberRevision(next);
           this.upsertItem(next);
-          if (this.selectedId === next.id) this.selected = next;
+          if (this.selectedId !== next.id) return;
+          this.selected = next;
+          if (!this.dirty) this.draft = { title: next.title, body: next.body };
+          this.saveState = "saved";
         });
       } catch (cause) {
-        await this.handleSaveError(memo.id, cause);
+        await this.handleSaveError(id, cause, { kind: "pin", pinned });
       }
     });
-    await this.settled();
+    return this.settled();
   }
 
   // ---- trash -------------------------------------------------------------
@@ -453,7 +497,11 @@ export class NotesStore {
       return;
     }
     await this.flush();
-    if (this.dirty) return;
+    if (this.dirty) {
+      this.trashBlocked = true;
+      return;
+    }
+    this.trashBlocked = false;
     const memo = this.selected;
     try {
       await this.deps.source.trash(id);
@@ -465,6 +513,7 @@ export class NotesStore {
         this.selected = null;
         this.draft = { title: "", body: "" };
         this.draftKey += 1;
+        this.draftAnchor = this.currentAnchor();
         this.saveState = "idle";
       });
     } catch (cause) {
@@ -475,6 +524,10 @@ export class NotesStore {
   async undoTrash(): Promise<void> {
     const memo = this.lastTrashed;
     if (!memo) return;
+    if (!(await this.leaveDraft())) {
+      this.trashBlocked = true;
+      return;
+    }
     this.lastTrashed = null;
     await this.restore(memo.id);
   }
@@ -483,7 +536,12 @@ export class NotesStore {
     this.lastTrashed = null;
   }
 
+  /** Restores a trashed memo; pending text in the editor is saved first. */
   async restore(id: string): Promise<void> {
+    if (!(await this.leaveDraft())) {
+      this.trashBlocked = true;
+      return;
+    }
     try {
       const memo = await this.deps.source.restore(id);
       runInAction(() => this.showMemo(memo));
@@ -531,6 +589,7 @@ export class NotesStore {
       version: this.version,
       title: this.draft.title,
       body: this.draft.body,
+      anchor: this.draftAnchor,
     };
     if (!job.memoId && !this.createdIds.has(job.draftKey) && !job.title.trim() && !job.body.trim()) {
       this.dirty = false;
@@ -540,7 +599,12 @@ export class NotesStore {
   }
 
   private async runSave(job: SaveJob): Promise<void> {
-    if (this.saved.draftKey === job.draftKey && this.saved.version >= job.version) return;
+    if (this.saved.draftKey === job.draftKey && this.saved.version >= job.version) {
+      runInAction(() => {
+        if (job.draftKey === this.draftKey && job.version === this.version) this.dirty = false;
+      });
+      return;
+    }
     if (this.blocked || job.draftKey !== this.draftKey) return;
     const id = job.memoId ?? this.createdIds.get(job.draftKey) ?? null;
     runInAction(() => {
@@ -565,6 +629,8 @@ export class NotesStore {
       } else {
         memo = await this.deps.source.create(this.createInput(job));
         this.createdIds.set(job.draftKey, memo.id);
+        // The confirmation covered this create only; the project exists now.
+        this.createPersonal = false;
       }
       runInAction(() => this.applySaved(job, memo));
     } catch (cause) {
@@ -573,15 +639,30 @@ export class NotesStore {
   }
 
   private createInput(job: SaveJob): MemoCreateInput {
-    const { kind, id } = this.context;
+    const { ideaId, recordId, projectId } = job.anchor;
     return {
       body: job.body,
       ...(job.title.trim() ? { title: job.title } : {}),
-      ...(kind === "idea" ? { ideaId: id } : {}),
-      ...(kind === "record" ? { recordId: id, ...(this.projectId ? { projectId: this.projectId } : {}) } : {}),
-      ...(kind === "project" ? { projectId: id } : {}),
+      ...(ideaId ? { ideaId } : {}),
+      ...(recordId ? { recordId } : {}),
+      ...(projectId ? { projectId } : {}),
       ...(this.createPersonal ? { createPersonal: true } : {}),
     };
+  }
+
+  private currentAnchor(): DraftAnchor {
+    const { kind, id } = this.context;
+    if (kind === "idea") return { ideaId: id };
+    if (kind === "record") return { recordId: id, ...(this.projectId ? { projectId: this.projectId } : {}) };
+    if (kind === "project") return { projectId: id };
+    return {};
+  }
+
+  /** Applies a context that arrived while the draft could not be saved. */
+  private async resumeDeferredContext(): Promise<void> {
+    const raw = this.deferredRaw;
+    if (!raw || this.dirty || this.blocked) return;
+    await this.applyContext(raw);
   }
 
   private applySaved(job: SaveJob, memo: Memo): void {
@@ -598,7 +679,11 @@ export class NotesStore {
     if (!memo.updatedAt) this.errorKind = "missingRevision";
   }
 
-  private async handleSaveError(id: string | null, cause: unknown): Promise<void> {
+  private async handleSaveError(
+    id: string | null,
+    cause: unknown,
+    op: NotesConflictOp = { kind: "text" },
+  ): Promise<void> {
     if (cause instanceof MemoConflictError) {
       let theirs = cause.current;
       if (!theirs && id) {
@@ -609,7 +694,7 @@ export class NotesStore {
         }
       }
       runInAction(() => {
-        this.conflict = { theirs, currentRevision: cause.currentRevision ?? theirs?.updatedAt };
+        this.conflict = { theirs, currentRevision: cause.currentRevision ?? theirs?.updatedAt, op };
         this.saveState = "conflict";
       });
       return;
@@ -659,6 +744,7 @@ export class NotesStore {
     this.errorKind = null;
     this.saveError = null;
     this.limitHit = false;
+    this.trashBlocked = false;
   }
 
   private rememberRevision(memo: Memo): void {

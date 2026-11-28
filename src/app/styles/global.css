@@ -3346,6 +3346,68 @@ body.has-idea-drawer .feedback-channel {
   color: var(--text-muted);
 }
 
+.notes-window-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 559px) {
+  .notes-shell-header {
+    padding: var(--space-1) var(--space-3);
+  }
+
+  .notes-shell-body {
+    padding: var(--space-2) var(--space-3);
+  }
+}
+
+/* About 200 % zoom: icon-only window controls keep the header on one row. */
+@media (max-width: 359px) {
+  .notes-shell-header {
+    flex-wrap: nowrap;
+  }
+
+  .notes-shell-title {
+    font-size: var(--text-md);
+  }
+
+  .notes-window-controls {
+    flex-wrap: nowrap;
+  }
+
+  .notes-window-controls .btn {
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .notes-window-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Very short windows: the header scrolls away with the content. */
+@media (max-height: 420px) {
+  .notes-shell {
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .notes-shell-body {
+    overflow: visible;
+  }
+}
+
 @media (forced-colors: active) {
   .notes-window-controls .btn[aria-pressed="true"] {
     outline: 2px solid Highlight;

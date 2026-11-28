@@ -51,7 +51,7 @@ describe("NotesPage", () => {
   it("shows Keep mine / Take theirs on a conflict", () => {
     const store = storeWith((s) => {
       s.saveState = "conflict";
-      s.conflict = { theirs: memoFixture({ body: "their text" }), currentRevision: "2026-11-28T09:30:00.000Z" };
+      s.conflict = { theirs: memoFixture({ body: "their text" }), currentRevision: "2026-11-28T09:30:00.000Z", op: { kind: "text" } };
     });
     const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, "en");
     expect(html).toContain('data-testid="notes-conflict"');
@@ -88,6 +88,20 @@ describe("NotesPage", () => {
     expect(html).toContain('data-testid="notes-preview"');
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("keeps the listbox reachable by keyboard when nothing is selected", () => {
+    const store = storeWith((s) => {
+      s.selectedId = null;
+      s.selected = null;
+    });
+    const html = renderPage(<NotesPage store={store} windowApi={windowApi} />, "en");
+    expect(html).toMatch(/role="option" aria-selected="false" tabindex="0"/i);
+  });
+
+  it("offers the filters as a select for narrow windows", () => {
+    const html = renderPage(<NotesPage store={storeWith()} windowApi={windowApi} />, "en");
+    expect(html).toContain('data-testid="notes-filter-select"');
   });
 
   it("has no inline styles", () => {
