@@ -23,10 +23,8 @@ import {
 import type { IdeaExportSource } from "@/features/ideas-export/model/types";
 import { RemindersStore } from "@/features/reminders/model/RemindersStore";
 import { IdeasStore } from "@/pages/ideas/model/IdeasStore";
-import {
-  bindReminderIdeaRefresh,
-  bindRemindersDefaultLead,
-} from "./remindersLead";
+import { bindReminderIdeaRefresh } from "./reminderIdeaRefresh";
+import { bindRemindersDefaultLead } from "./remindersLead";
 
 export class RootStore {
   readonly engine: EngineStore;
