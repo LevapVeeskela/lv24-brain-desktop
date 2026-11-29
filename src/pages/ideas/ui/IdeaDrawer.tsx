@@ -45,6 +45,8 @@ import {
   drawerCloseAction,
   drawerStatus,
   reseedDraft,
+  revertDraftField,
+  type DrawerTextField,
 } from "../model/drawer";
 import { ideaSourceText } from "../model/format";
 import { snoozeChoices, type IdeaSnoozeResult } from "../model/snooze";
@@ -228,12 +230,28 @@ export function IdeaDrawer({
     onClose();
   };
 
-  const onEnter = (field: keyof IdeaDraft) =>
+  /** Esc reverts the field's uncommitted text (no save); a clean field lets it close the drawer. */
+  const onEscape = (field: DrawerTextField) =>
+    (event: ReactKeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      const reverted = revertDraftField(draft, pendingDraft ?? toIdeaDraft(idea), field);
+      if (reverted) {
+        event.preventDefault();
+        event.stopPropagation();
+        setDraft(reverted);
+      }
+    };
+
+  const onEnter = (field: DrawerTextField) =>
     (event: ReactKeyboardEvent<HTMLInputElement>): void => {
       if (event.key === "Enter") {
         event.preventDefault();
         commit(field);
+        return;
       }
+      onEscape(field)(event);
     };
 
   const closeSnoozeMenu = (): void => {
@@ -453,6 +471,7 @@ export function IdeaDrawer({
                   update({ completionNote: event.target.value })
                 }
                 onBlur={() => commit("completionNote")}
+                onKeyDown={onEscape("completionNote")}
               />
             </Field>
           ) : null}
@@ -559,6 +578,7 @@ export function IdeaDrawer({
               value={draft.body}
               onChange={(event) => update({ body: event.target.value })}
               onBlur={() => commit("body")}
+              onKeyDown={onEscape("body")}
             />
           </Field>
 

@@ -64,6 +64,33 @@ export function drawerStatus(input: DrawerStatusInput): DrawerStatus {
     : { key: "ideas.autosave", problem: false };
 }
 
+/** Drawer fields typed as text; Esc in one of them reverts it. */
+export type DrawerTextField =
+  | "title"
+  | "completionNote"
+  | "projectId"
+  | "dueDate"
+  | "dueTime"
+  | "tags"
+  | "body";
+
+/**
+ * Esc in a text field: the field goes back to its committed value
+ * (`baseline` is the pending save or the stored idea), the rest of the draft
+ * stays. `null` means the field holds no uncommitted text, so the Esc falls
+ * through to the drawer (close).
+ */
+export function revertDraftField(
+  draft: IdeaDraft,
+  baseline: IdeaDraft,
+  field: DrawerTextField,
+): IdeaDraft | null {
+  if (draft[field] === baseline[field]) {
+    return null;
+  }
+  return { ...draft, [field]: baseline[field] };
+}
+
 /**
  * After a snooze, the due fields come from the snoozed idea. Other unsaved
  * fields stay, so a later commit sends them but can no longer revert the due.

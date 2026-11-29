@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { ideaFixture } from "@/test/fixtures";
 import { draftPatch, toIdeaDraft } from "./draft";
-import { applySnoozedDue, drawerCloseAction, drawerStatus, reseedDraft } from "./drawer";
+import {
+  applySnoozedDue,
+  drawerCloseAction,
+  drawerStatus,
+  reseedDraft,
+  revertDraftField,
+} from "./drawer";
 
 const idle = {
   saving: false,
@@ -132,5 +138,29 @@ describe("drawer reseed", () => {
     const edited = { ...toIdeaDraft(previous), reminder: "" };
     const next = ideaFixture({ remindBeforeMinutes: 30, updatedAt: "2026-11-28T10:00:00Z" });
     expect(reseedDraft(edited, previous, next)).toBe(edited);
+  });
+});
+
+describe("Esc in a drawer text field", () => {
+  it("reverts only that field to its committed value", () => {
+    const idea = ideaFixture({ title: "Stored", body: "Stored body" });
+    const baseline = toIdeaDraft(idea);
+    const typed = { ...baseline, title: "Typed", body: "Typed body" };
+    const reverted = revertDraftField(typed, baseline, "title");
+    expect(reverted?.title).toBe("Stored");
+    expect(reverted?.body).toBe("Typed body");
+    expect(draftPatch(reverted ?? typed, idea)).toEqual({ body: "Typed body" });
+  });
+
+  it("returns null for a clean field so Esc still closes the drawer", () => {
+    const baseline = toIdeaDraft(ideaFixture({ title: "Stored" }));
+    expect(revertDraftField(baseline, baseline, "title")).toBeNull();
+  });
+
+  it("reverts to a pending save, not the older stored value", () => {
+    const idea = ideaFixture({ tags: ["old"] });
+    const pending = { ...toIdeaDraft(idea), tags: "saved, now" };
+    const typed = { ...pending, tags: "saved, now, more" };
+    expect(revertDraftField(typed, pending, "tags")?.tags).toBe("saved, now");
   });
 });
