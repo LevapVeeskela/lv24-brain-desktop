@@ -75,6 +75,20 @@ describe("idea proposal actions", () => {
     expect(promote).toHaveBeenCalledWith("lv24", "prop-i", {});
   });
 
+  it("forces a stale-marked idea proposal, the engine's only idea blocker", async () => {
+    const promote = vi.fn(async () =>
+      proposalOutcome({ recordKind: "idea", recordId: "idea-2" }),
+    );
+    const review = new ReviewStore(memorySource({ promote }));
+    await acceptProposal(
+      review,
+      "lv24",
+      proposal({ id: "prop-s", kind: "idea", title: "Old", status: "stale" }),
+      "Old",
+    );
+    expect(promote).toHaveBeenCalledWith("lv24", "prop-s", { force: true });
+  });
+
   it("keeps the decision kind and source flags for other proposals", async () => {
     const promote = vi.fn(async () => proposalOutcome());
     const review = new ReviewStore(memorySource({ promote }));

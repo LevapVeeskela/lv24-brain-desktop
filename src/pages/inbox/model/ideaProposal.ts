@@ -91,7 +91,10 @@ export function parseIdeaProposalBody(text: string): IdeaProposalFields | null {
 
 /**
  * Accept through the existing promote route. An idea proposal sends no kind
- * conversion (it can only become an idea) and no source-health flags.
+ * conversion (it can only become an idea) and no source-health flags; it has
+ * no source to go stale, so the engine refuses it only when it was explicitly
+ * marked `stale` (409 without force). Accepting it here is the user's call,
+ * so that status sends `force`.
  */
 export function acceptProposal(
   review: ReviewStore,
@@ -103,7 +106,8 @@ export function acceptProposal(
   const renamed =
     trimmed && trimmed !== proposal.title ? { title: trimmed } : {};
   if (proposal.kind === "idea") {
-    return review.promote(projectId, proposal.id, renamed);
+    const force = proposal.status === "stale" ? { force: true } : {};
+    return review.promote(projectId, proposal.id, { ...renamed, ...force });
   }
   return review.promote(projectId, proposal.id, {
     as: proposal.kind,

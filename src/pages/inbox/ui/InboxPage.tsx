@@ -729,19 +729,25 @@ export const InboxPage = observer(function InboxPage({
                       key={proposal.id}
                       className={`queue-item ${proposal.id === active?.id ? "is-selected" : ""}`}
                     >
-                      <input
-                        type="checkbox"
-                        className="queue-check"
-                        aria-label={t("inbox.select", { title: proposal.title })}
-                        checked={checked.includes(proposal.id)}
-                        onChange={(event) =>
-                          setChecked((current) =>
-                            event.target.checked
-                              ? [...current, proposal.id]
-                              : current.filter((id) => id !== proposal.id),
-                          )
-                        }
-                      />
+                      {/* Ideas are accepted one by one (each gets its own
+                          "Open idea" toast), so their rows have no bulk box. */}
+                      {isIdeaProposal(proposal) ? (
+                        <span className="queue-check" aria-hidden="true" />
+                      ) : (
+                        <input
+                          type="checkbox"
+                          className="queue-check"
+                          aria-label={t("inbox.select", { title: proposal.title })}
+                          checked={checked.includes(proposal.id)}
+                          onChange={(event) =>
+                            setChecked((current) =>
+                              event.target.checked
+                                ? [...current, proposal.id]
+                                : current.filter((id) => id !== proposal.id),
+                            )
+                          }
+                        />
+                      )}
                       <button
                         type="button"
                         className="queue-select"

@@ -491,7 +491,7 @@ export const en = {
   "inbox.emptyHint": "No pending proposals. New candidates appear here after a digest.",
   "inbox.shortcuts": "A accept · D dismiss · E edit · J/K move",
   "inbox.bulkAccept": "Accept {count}",
-  "inbox.bulkHint": "Bulk accept needs one kind and no stale, orphaned or local-only sources.",
+  "inbox.bulkHint": "Bulk accept needs one kind and no stale, orphaned or local-only sources. Idea proposals are accepted one by one.",
   "inbox.bulkDone": "Promoted {count} proposals.",
   "inbox.kind.idea": "Idea",
   "inbox.proposedByAgent": "Proposed by agent",

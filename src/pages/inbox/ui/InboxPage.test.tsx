@@ -96,6 +96,10 @@ describe("InboxPage", () => {
     expect(html).not.toContain("This candidate came from a local-only source.");
     expect(html).not.toContain("Resolve the source-health checkboxes first.");
     expect(html).not.toContain("Promote as");
+    // Ideas are accepted one by one: no bulk checkbox on the row.
+    expect(html).not.toContain('aria-label="Select Review the nightly digest"');
+    expect(html).toContain('<span class="queue-check" aria-hidden="true"></span>');
+    expect(html).toContain("Idea proposals are accepted one by one.");
   });
 
   it("requires force for a stale source", () => {

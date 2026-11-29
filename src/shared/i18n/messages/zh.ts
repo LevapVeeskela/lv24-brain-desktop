@@ -493,7 +493,7 @@ export const zh: Messages = {
   "inbox.emptyHint": "没有待处理提案。新的候选会在摘要后出现在这里。",
   "inbox.shortcuts": "A 接受 · D 忽略 · E 编辑 · J/K 移动",
   "inbox.bulkAccept": "接受 {count}",
-  "inbox.bulkHint": "批量接受要求类型一致，且没有过期、孤立或仅本地来源。",
+  "inbox.bulkHint": "批量接受要求类型一致，且没有过期、孤立或仅本地来源。想法提案需逐个接受。",
   "inbox.bulkDone": "已接受 {count} 个提案。",
   "inbox.kind.idea": "想法",
   "inbox.proposedByAgent": "由代理提议",
