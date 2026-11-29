@@ -6,7 +6,8 @@
 //! here first and routes a disabled setting to the in-app banner.
 
 use std::path::Path;
-#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::Duration;
 
 /// What the OS says about this app's toasts.
@@ -26,8 +27,45 @@ pub const POWERSHELL_APP_ID: &str =
     "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
 
 /// Longest wait for the WinRT answer; a slower OS counts as `Unknown`.
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 const QUERY_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Set while a query worker runs. A worker stuck past the timeout keeps it
+/// set, so later toasts answer `Unknown` at once instead of piling up threads.
+#[cfg_attr(not(windows), allow(dead_code))]
+static QUERY_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Runs `read` on a worker thread and waits at most `timeout`. Only one worker
+/// exists at a time: while `busy` is set (a previous worker has not returned,
+/// even after its caller timed out) this returns `Unknown` without spawning.
+/// The worker clears `busy` when `read` returns.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn bounded_query<F>(busy: &'static AtomicBool, timeout: Duration, read: F) -> ToastSetting
+where
+    F: FnOnce() -> ToastSetting + Send + 'static,
+{
+    if busy
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return ToastSetting::Unknown;
+    }
+    let (sender, receiver) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("toast-setting".to_string())
+        .spawn(move || {
+            let setting = read();
+            busy.store(false, Ordering::Release);
+            let _ = sender.send(setting);
+        });
+    if spawned.is_err() {
+        busy.store(false, Ordering::Release);
+        return ToastSetting::Unknown;
+    }
+    receiver
+        .recv_timeout(timeout)
+        .unwrap_or(ToastSetting::Unknown)
+}
 
 /// The AUMID the plugin shows toasts under, mirroring its rule exactly.
 pub fn toast_app_id(identifier: &str, exe_dir: &Path) -> String {
@@ -54,30 +92,22 @@ pub fn from_raw(value: i32) -> ToastSetting {
     }
 }
 
-/// Asks WinRT on a short-lived worker thread (never the UI thread, its own
-/// apartment) and waits at most [`QUERY_TIMEOUT`].
+/// Asks WinRT on a worker thread, never the UI thread, and waits at most
+/// [`QUERY_TIMEOUT`]. The worker does not initialize COM itself, so the
+/// WinRT call runs in the process's multithreaded apartment (MTA), joined
+/// implicitly; `ToastNotificationManager` is agile and works there.
 #[cfg(windows)]
 pub fn query(app_id: &str) -> ToastSetting {
     use windows::core::HSTRING;
     use windows::UI::Notifications::ToastNotificationManager;
 
     let id = HSTRING::from(app_id);
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let spawned = std::thread::Builder::new()
-        .name("toast-setting".to_string())
-        .spawn(move || {
-            let setting = ToastNotificationManager::CreateToastNotifierWithId(&id)
-                .and_then(|notifier| notifier.Setting())
-                .map(|setting| from_raw(setting.0))
-                .unwrap_or(ToastSetting::Unknown);
-            let _ = sender.send(setting);
-        });
-    if spawned.is_err() {
-        return ToastSetting::Unknown;
-    }
-    receiver
-        .recv_timeout(QUERY_TIMEOUT)
-        .unwrap_or(ToastSetting::Unknown)
+    bounded_query(&QUERY_BUSY, QUERY_TIMEOUT, move || {
+        ToastNotificationManager::CreateToastNotifierWithId(&id)
+            .and_then(|notifier| notifier.Setting())
+            .map(|setting| from_raw(setting.0))
+            .unwrap_or(ToastSetting::Unknown)
+    })
 }
 
 #[cfg(not(windows))]
@@ -101,6 +131,39 @@ mod tests {
             );
         }
         assert_eq!(from_raw(99), ToastSetting::Unknown);
+    }
+
+    #[test]
+    fn a_stuck_query_is_not_repeated_until_its_worker_returns() {
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        let (release, gate) = mpsc::channel::<()>();
+        let stuck = bounded_query(&BUSY, Duration::from_millis(20), move || {
+            let _ = gate.recv();
+            ToastSetting::Enabled
+        });
+        assert_eq!(stuck, ToastSetting::Unknown, "timed out");
+        assert!(BUSY.load(Ordering::Acquire), "the stuck worker still runs");
+
+        // While it is stuck no second worker is spawned: the read never runs.
+        let ran = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = ran.clone();
+        let skipped = bounded_query(&BUSY, Duration::from_millis(20), move || {
+            flag.store(true, Ordering::SeqCst);
+            ToastSetting::Enabled
+        });
+        assert_eq!(skipped, ToastSetting::Unknown);
+        assert!(!ran.load(Ordering::SeqCst));
+
+        // Once it returns, the next query works again.
+        release.send(()).unwrap();
+        for _ in 0..200 {
+            if !BUSY.load(Ordering::Acquire) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let answered = bounded_query(&BUSY, Duration::from_secs(5), || ToastSetting::Enabled);
+        assert_eq!(answered, ToastSetting::Enabled);
     }
 
     #[test]
