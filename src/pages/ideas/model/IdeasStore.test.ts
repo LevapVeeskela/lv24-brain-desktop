@@ -586,6 +586,22 @@ describe("IdeasStore", () => {
     expect(ideas.items).toHaveLength(1);
     expect(ideas.total).toBe(1001);
     expect(ideas.truncated).toBe(true);
+    expect(ideas.loadedCount).toBe(1);
+  });
+
+  it("does not count an idea fetched by id beyond the cap as loaded", async () => {
+    const source = createFakeIdeasSource({ now: () => now, ideas: [] });
+    const visible = ideaFixture({ id: "visible", projectId: "lv24" });
+    const outside = ideaFixture({ id: "outside", projectId: "lv24" });
+    source.list = async () => ({ ideas: [visible], problems: [], total: 2 });
+    source.get = async () => outside;
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    await ideas.openDrawer("outside");
+
+    expect(ideas.items).toHaveLength(2);
+    expect(ideas.loadedCount).toBe(1);
+    expect(ideas.truncated).toBe(true);
   });
 
   it("drops a detail read older than the current row", async () => {

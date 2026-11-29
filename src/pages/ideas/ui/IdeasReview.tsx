@@ -1,5 +1,5 @@
 import { observer } from "mobx-react-lite";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ideasApi } from "@/entities/ideas/api/ideasApi";
 import {
   IDEA_STATUS_LABEL_KEYS,
@@ -21,6 +21,7 @@ import {
   bulkSnoozeChoices,
   canMoveToSomeday,
   IdeasReviewStore,
+  keepDropDialog,
   REVIEW_OLD_SOMEDAY_DAYS,
   REVIEW_STALE_DAY_OPTIONS,
   reviewOutcomeMessage,
@@ -155,7 +156,8 @@ function ReviewRow({
   if (due && !due.overdue) {
     meta.push(due.text);
   }
-  if (days !== null && days > 0) {
+  // An overdue row already says how late it is; a second age is noise.
+  if (days !== null && days > 0 && !due?.overdue) {
     meta.push(t("ideas.review.untouched", { days }));
   }
   const classes = ["idea-row", "idea-review-row"];
@@ -266,6 +268,15 @@ export const IdeasReview = observer(function IdeasReview({
   const [reason, setReason] = useState("");
   const selectedIdeas = store.selectedIdeas;
   const bulkChoices = bulkSnoozeChoices(selectedIdeas);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const someSelected = store.someSelected;
+
+  // `indeterminate` is a DOM property only; it also gives AT the mixed state.
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelected;
+    }
+  }, [someSelected]);
 
   const run = async (
     ids: string[],
@@ -290,7 +301,7 @@ export const IdeasReview = observer(function IdeasReview({
     }
     // When every id failed, the dialog and the typed reason stay for a retry.
     void run(drop.ids, { kind: "drop", reason }).then((outcome) => {
-      if (outcome.total > 0 && outcome.succeeded === 0) {
+      if (keepDropDialog(outcome)) {
         return;
       }
       setDrop(null);
@@ -305,10 +316,12 @@ export const IdeasReview = observer(function IdeasReview({
       <div className="idea-review-toolbar">
         <label className="idea-review-select-all">
           <input
+            ref={selectAllRef}
             type="checkbox"
             className="idea-check"
             checked={store.allSelected}
             disabled={store.rows.length === 0 || store.busy}
+            data-state={store.someSelected ? "mixed" : undefined}
             data-testid="ideas-review-select-all"
             onChange={() =>
               store.allSelected ? store.clearSelection() : store.selectAll()

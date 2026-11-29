@@ -164,9 +164,17 @@ export class IdeasStore {
     return openIdeaCount(this.items);
   }
 
+  /**
+   * Rows the capped list loaded. Ideas fetched by id (opened from the review
+   * beyond the cap) are not part of it.
+   */
+  get loadedCount(): number {
+    return this.items.filter((idea) => !this.detachedIds.has(idea.id)).length;
+  }
+
   /** True when the engine matched more rows than the page loaded. */
   get truncated(): boolean {
-    return this.total !== null && this.total > this.items.length;
+    return this.total !== null && this.total > this.loadedCount;
   }
 
   get dueTodayCount(): number {

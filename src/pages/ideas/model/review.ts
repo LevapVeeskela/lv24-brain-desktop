@@ -88,6 +88,14 @@ export interface ReviewOutcome {
   title?: string;
 }
 
+/**
+ * The drop dialog (and its typed reason) stays open for a retry when every
+ * id failed; any success, or nothing to do, closes it.
+ */
+export function keepDropDialog(outcome: Pick<ReviewOutcome, "total" | "succeeded">): boolean {
+  return outcome.total > 0 && outcome.succeeded === 0;
+}
+
 /** The writes the review needs; `IdeasStore` implements both on its save chain. */
 export interface ReviewWriter {
   /** One list refresh after a batch; each write skips its own. */
@@ -253,6 +261,11 @@ export class IdeasReviewStore {
 
   get allSelected(): boolean {
     return this.rows.length > 0 && this.selected.length === this.rows.length;
+  }
+
+  /** Some but not all rows selected: the select-all box is indeterminate. */
+  get someSelected(): boolean {
+    return this.selected.length > 0 && !this.allSelected;
   }
 
   isSelected(id: string): boolean {

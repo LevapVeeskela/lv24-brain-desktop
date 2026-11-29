@@ -698,8 +698,8 @@ export const IdeasPage = observer(function IdeasPage({
         <Notice variant="warning">
           <span>
             {t("ideas.truncated", {
-              loaded: ideas.items.length,
-              total: ideas.total ?? ideas.items.length,
+              loaded: ideas.loadedCount,
+              total: ideas.total ?? ideas.loadedCount,
             })}
           </span>
         </Notice>

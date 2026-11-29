@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Idea, IdeaReview } from "@/entities/ideas/model/types";
 import { ideaFixture } from "@/test/fixtures";
 import { renderPage } from "@/test/render";
-import { IdeasReviewStore, type ReviewWriter } from "../model/review";
+import { IdeasReviewStore, keepDropDialog, type ReviewWriter } from "../model/review";
 import { IdeasReview, ReviewDropDialog } from "./IdeasReview";
 
 const now = new Date(2026, 10, 27, 12, 0, 0, 0);
@@ -77,6 +77,32 @@ describe("IdeasReview", () => {
     expect(somedayRow).not.toContain('data-testid="ideas-review-someday-btn"');
   });
 
+  it("marks select-all mixed for a partial selection", async () => {
+    const store = await loadedStore({ stale: [idea("a"), idea("b")] });
+    expect(render(store)).not.toContain('data-state="mixed"');
+    store.toggle("a");
+    expect(store.someSelected).toBe(true);
+    expect(render(store)).toMatch(/data-state="mixed"[^>]*data-testid="ideas-review-select-all"/);
+    store.selectAll();
+    expect(store.someSelected).toBe(false);
+    expect(render(store)).not.toContain('data-state="mixed"');
+  });
+
+  it("shows no untouched age on an overdue row", async () => {
+    const store = await loadedStore({
+      overdue: [idea("o1", { dueDate: "2026-11-20" })],
+      stale: [idea("s1")],
+    });
+    const html = render(store);
+    const overdueRow = html.slice(
+      html.indexOf('data-idea-id="o1"'),
+      html.indexOf('data-idea-id="s1"'),
+    );
+    expect(overdueRow).toContain("is-overdue");
+    expect(overdueRow).not.toContain("untouched");
+    expect(html.slice(html.indexOf('data-idea-id="s1"'))).toContain("untouched");
+  });
+
   it("hides the 1 h snooze for an all-day idea", async () => {
     const store = await loadedStore({
       overdue: [idea("allday", { dueDate: "2026-11-20" })],
@@ -135,6 +161,15 @@ describe("IdeasReview", () => {
     expect(html).toContain('<span class="sr-only">Stale after</span>');
     expect(html).toContain('<option value="7">7 days</option>');
     expect(html).toContain('<option value="30">30 days</option>');
+  });
+});
+
+describe("drop dialog on a failed drop", () => {
+  it("is kept on total failure and closed on any success", () => {
+    expect(keepDropDialog({ total: 2, succeeded: 0 })).toBe(true);
+    expect(keepDropDialog({ total: 2, succeeded: 1 })).toBe(false);
+    expect(keepDropDialog({ total: 1, succeeded: 1 })).toBe(false);
+    expect(keepDropDialog({ total: 0, succeeded: 0 })).toBe(false);
   });
 });
 
