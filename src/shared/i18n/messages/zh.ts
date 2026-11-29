@@ -1016,6 +1016,7 @@ export const zh: Messages = {
   "capture.label": "新想法",
   "capture.placeholder": "记下一个想法…“明天 9:00”",
   "capture.hint": "Enter 保存 · Esc 隐藏",
+  "capture.dueHint": "末尾的“周五 9:00”设为截止时间",
   "capture.saving": "正在保存…",
   "capture.captured": "已记录 ✓",
   "capture.failed": "未保存。按 Enter 重试。",

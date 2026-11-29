@@ -187,6 +187,15 @@ describe("CapturePage render", () => {
     expect(html).not.toContain("style=");
   });
 
+  it("shows a static due-date hint while idle only (no client-side date parser)", async () => {
+    const { store } = harness();
+    expect(renderPage(<CapturePage store={store} />)).toContain("“fri 9:00” at the end sets the due");
+    store.setText("Done thing");
+    store.handleKey(enter);
+    await store.pending;
+    expect(renderPage(<CapturePage store={store} />)).not.toContain('data-testid="capture-due-hint"');
+  });
+
   it("shows the captured confirmation and the retry hint", async () => {
     const { store } = harness();
     store.setText("Done thing");

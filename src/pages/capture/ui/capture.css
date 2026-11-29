@@ -43,13 +43,22 @@
 
 .capture-status {
   flex: none;
+  display: flex;
+  flex-direction: column;
   margin: 0;
   max-width: 45%;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.capture-status > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+}
+
+.capture-due-hint {
+  font-size: var(--text-xs);
 }
 
 .capture-page--captured {

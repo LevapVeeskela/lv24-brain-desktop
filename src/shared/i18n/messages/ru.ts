@@ -1016,6 +1016,7 @@ export const ru: Messages = {
   "capture.label": "Новая идея",
   "capture.placeholder": "Запишите идею… «завтра 9:00»",
   "capture.hint": "Enter сохранит · Esc скроет",
+  "capture.dueHint": "«пт 9:00» в конце задаёт срок",
   "capture.saving": "Сохранение…",
   "capture.captured": "Записано ✓",
   "capture.failed": "Не сохранено. Enter — повтор.",

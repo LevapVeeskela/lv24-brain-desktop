@@ -1014,6 +1014,7 @@ export const en = {
   "capture.label": "New idea",
   "capture.placeholder": "Capture an idea… “tomorrow 9:00”",
   "capture.hint": "Enter saves · Esc hides",
+  "capture.dueHint": "“fri 9:00” at the end sets the due",
   "capture.saving": "Saving…",
   "capture.captured": "Captured ✓",
   "capture.failed": "Not saved. Enter retries.",

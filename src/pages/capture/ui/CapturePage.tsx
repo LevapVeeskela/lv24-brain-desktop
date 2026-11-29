@@ -73,7 +73,14 @@ export const CapturePage = observer(function CapturePage({
         role="status"
         aria-live="polite"
       >
-        {t(STATUS_KEYS[store.phase])}
+        <span>{t(STATUS_KEYS[store.phase])}</span>
+        {/* The engine parses the date on save; the desktop has no parser of
+            its own, so this is a static hint, not a live preview. */}
+        {store.phase === "idle" ? (
+          <span className="capture-due-hint" data-testid="capture-due-hint">
+            {t("capture.dueHint")}
+          </span>
+        ) : null}
       </p>
     </main>
   );
