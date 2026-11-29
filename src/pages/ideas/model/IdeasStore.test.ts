@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   IdeaCreateInput,
   IdeasSource,
@@ -887,6 +887,41 @@ describe("IdeasStore", () => {
     release();
     await done;
     expect(revisions).toEqual(["2026-11-26T07:00:00Z"]);
+  });
+
+  it("uses the saved revision for a snooze queued while done refreshes the list", async () => {
+    const idea = ideaFixture({ id: "racing", dueAt: "2026-11-27T18:00:00Z", updatedAt: "2026-11-26T07:00:00Z" });
+    const source: IdeasSource = createFakeIdeasSource({ now: () => now, ideas: [idea] });
+    const saved = { ...idea, status: "done" as const, updatedAt: "2026-11-27T12:00:01Z" };
+    source.update = async () => saved;
+    let release!: () => void;
+    let listing = false;
+    const list = source.list.bind(source);
+    const ideas = new IdeasStore(source, { now: () => now });
+    await ideas.load();
+    source.list = async (filter) => {
+      listing = true;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return list(filter);
+    };
+    const revisions: Array<string | undefined> = [];
+    source.snooze = async (_id, _until, expected) => {
+      revisions.push(expected);
+      if (expected !== saved.updatedAt) {
+        throw new LocalApiError(409, "conflict", "stale revision");
+      }
+      return saved;
+    };
+
+    const done = ideas.toggleDone("racing");
+    await vi.waitFor(() => expect(listing).toBe(true));
+    const snoozed = await ideas.snooze("racing", "tomorrow", { refresh: false });
+    release();
+    await done;
+    expect(revisions).toEqual([saved.updatedAt]);
+    expect(snoozed.status).toBe("ok");
   });
 
   it("treats an empty patch as unchanged and never surfaces an untranslated error", async () => {

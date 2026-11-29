@@ -463,12 +463,16 @@ export class IdeasStore {
       );
       runInAction(() => {
         this.replace(saved);
+        // The row now carries the server revision; a snooze queued while the
+        // refresh below runs must CAS against it, not the pre-done one.
+        this.serverRevisions.delete(ideaId);
       });
       await this.refresh();
       return true;
     } catch (cause) {
       runInAction(() => {
         this.replace(previous);
+        this.serverRevisions.delete(ideaId);
         if (this.lastCompleted?.id === ideaId) {
           this.lastCompleted = null;
         }
@@ -515,6 +519,7 @@ export class IdeasStore {
             });
       runInAction(() => {
         this.replace(saved);
+        this.serverRevisions.delete(previous.id);
         this.lastCompleted = null;
       });
       await this.refresh();
