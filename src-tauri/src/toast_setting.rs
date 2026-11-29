@@ -12,6 +12,7 @@ use std::time::Duration;
 
 /// What the OS says about this app's toasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum ToastSetting {
     Enabled,
     /// Turned off; the reason names who turned it off.
@@ -81,6 +82,7 @@ pub fn toast_app_id(identifier: &str, exe_dir: &Path) -> String {
 }
 
 /// Maps a WinRT `NotificationSetting` value.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn from_raw(value: i32) -> ToastSetting {
     match value {
         0 => ToastSetting::Enabled,

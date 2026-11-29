@@ -79,9 +79,7 @@ packaging.
 4. **Engine pin.** `scripts/engine-checksums.json` is the reviewed pin.
    `desktop.yml` refuses an engine below the highest pinned version; add
    checksums before raising `engine_version`. Desktop 1.9.0 needs engine
-   `0.29.0`; its pin is not committed yet (engine release unpublished), so
-   packaging fails until the `0.29.0` hashes are pinned. Highest pinned:
-   `0.28.0`.
+   `0.29.0`. Highest pinned: `0.29.0`.
 5. **FSD direction.** `app → pages → widgets → features → entities → shared`.
    Import slices through `index.ts`; `shared` holds no product logic.
 6. **No inline styles.** Styles live in `src/app/styles/global.css` or a slice
