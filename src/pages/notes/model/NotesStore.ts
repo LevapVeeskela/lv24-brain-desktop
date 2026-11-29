@@ -340,8 +340,10 @@ export class NotesStore {
    * abandoned), and only the latest of several quick picks is shown.
    */
   async select(id: string): Promise<void> {
-    if (id === this.selectedId) return;
+    // Bump first: going back to the note still shown cancels a pick that is
+    // still loading, so select(B) then select(A) ends on A.
     const seq = ++this.selectSeq;
+    if (id === this.selectedId) return;
     if (!(await this.leaveDraft())) return;
     if (seq !== this.selectSeq) return;
     const local = this.items.find((memo) => memo.id === id) ?? null;

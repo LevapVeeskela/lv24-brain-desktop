@@ -523,6 +523,20 @@ describe("NotesStore final review", () => {
     expect(store.draft.body).toBe("C");
   });
 
+  it("select(B) then select(A) while B loads ends on A", async () => {
+    const { source, store } = await selected([memoA, memoB, memoC]);
+    expect(store.selectedId).toBe(memoA.id);
+    const gates = gatedGet(source);
+    const toB = store.select(memoB.id);
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    // Back to the note that is still shown: no load, but B must not land.
+    await store.select(memoA.id);
+    gates[0]();
+    await toB;
+    expect(store.selectedId).toBe(memoA.id);
+    expect(store.draft.body).toBe("A");
+  });
+
   it("dispose starts saving pending text instead of dropping it", async () => {
     const { source, store } = await selected();
     store.editBody("typed before quit");
