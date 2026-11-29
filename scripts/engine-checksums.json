@@ -126,5 +126,13 @@
     "brain_0.28.0_linux_arm64": "217196a0c4fbadd4f083f6507dfd5ae2d1e9b283800466fa3a98c066620cc17e",
     "brain_0.28.0_windows_amd64.exe": "14dff607ad0db91a53d9b008b2006ca090cb7814e2073ad944dcec4153030cab",
     "brain_0.28.0_windows_arm64.exe": "38eafb54aaf8845afb7fbee2f5e08e9f46ab8bdef77c32907e406bdffcf17864"
+  },
+  "0.29.0": {
+    "brain_0.29.0_darwin_amd64": "cc80fa0ca38eca4628a7f8059cf1d5f5cfcf936280a047283d71ed8ee67cda2f",
+    "brain_0.29.0_darwin_arm64": "217699f1693a666d3766c72290af1e9db5e0d71b5d9a872f946cd862ec1c3e9b",
+    "brain_0.29.0_linux_amd64": "2d723f0f565ecdc25999f18d50f42250d9b1ae5e1dde3c573b0f35a9d9430485",
+    "brain_0.29.0_linux_arm64": "646ddbf59fd909c60a221264391c2fb2ffb40a8b73a4fdd90c787a9cc9468278",
+    "brain_0.29.0_windows_amd64.exe": "a1498aff50ef757e895a04f617215749a030e78e1c591d4f0dbfd1925fab3d8d",
+    "brain_0.29.0_windows_arm64.exe": "452cfcaca4bc3021ec9f6c6ce1f86a3afa5fb6042a62a03ea2ac2b79eef9c291"
   }
 }
