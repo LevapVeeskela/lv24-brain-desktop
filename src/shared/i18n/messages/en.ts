@@ -809,6 +809,8 @@ export const en = {
   "ideas.saved": "Saved",
   "ideas.saveFailed": "Couldn't save: {error}",
   "ideas.snoozeFailed": "Couldn't snooze: {error}",
+  "ideas.saveFailedGeneric": "Couldn't save. Try again.",
+  "ideas.snoozeFailedGeneric": "Couldn't snooze. Try again.",
   "ideas.actionFailed": "Action failed: {error}",
   "ideas.calendar.moved": "Moved to {date}",
   "ideas.calendar.moveFailed": "Couldn't move the idea",

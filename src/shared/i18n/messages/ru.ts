@@ -811,6 +811,8 @@ export const ru: Messages = {
   "ideas.saved": "Сохранено",
   "ideas.saveFailed": "Не удалось сохранить: {error}",
   "ideas.snoozeFailed": "Не удалось отложить: {error}",
+  "ideas.saveFailedGeneric": "Не удалось сохранить. Попробуйте ещё раз.",
+  "ideas.snoozeFailedGeneric": "Не удалось отложить. Попробуйте ещё раз.",
   "ideas.actionFailed": "Действие не выполнено: {error}",
   "ideas.calendar.moved": "Перенесено на {date}",
   "ideas.calendar.moveFailed": "Не удалось перенести идею",

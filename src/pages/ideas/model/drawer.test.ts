@@ -64,6 +64,19 @@ describe("drawer status line", () => {
     expect(status.params).toEqual({ error: "bad until" });
   });
 
+  it("uses a generic reason when the failure came without one", () => {
+    expect(drawerStatus({ ...idle, snoozeFailed: true, error: null })).toEqual({
+      key: "ideas.snoozeFailedGeneric",
+      problem: true,
+    });
+    expect(drawerStatus({ ...idle, snoozeFailed: true, error: "  " }).key).toBe(
+      "ideas.snoozeFailedGeneric",
+    );
+    expect(drawerStatus({ ...idle, fieldSaveFailed: true, error: "" }).key).toBe(
+      "ideas.saveFailedGeneric",
+    );
+  });
+
   it("shows another action's error verbatim, not as a save failure", () => {
     const status = drawerStatus({ ...idle, error: "trash failed" });
     expect(status.key).toBe("ideas.actionFailed");

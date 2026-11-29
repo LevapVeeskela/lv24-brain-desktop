@@ -811,6 +811,8 @@ export const zh: Messages = {
   "ideas.saved": "已保存",
   "ideas.saveFailed": "无法保存：{error}",
   "ideas.snoozeFailed": "无法推迟：{error}",
+  "ideas.saveFailedGeneric": "无法保存。请重试。",
+  "ideas.snoozeFailedGeneric": "无法推迟。请重试。",
   "ideas.actionFailed": "操作失败：{error}",
   "ideas.calendar.moved": "已移至 {date}",
   "ideas.calendar.moveFailed": "无法移动该想法",

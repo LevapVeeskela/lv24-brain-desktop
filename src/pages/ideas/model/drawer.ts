@@ -46,12 +46,17 @@ export function drawerStatus(input: DrawerStatusInput): DrawerStatus {
   if (input.saving) {
     return { key: "ideas.saving", problem: false };
   }
-  const error = input.error ?? "";
+  const error = input.error?.trim() ?? "";
+  // Without a reason, a generic sentence instead of "Couldn't snooze: ".
   if (input.fieldSaveFailed) {
-    return { key: "ideas.saveFailed", params: { error }, problem: true };
+    return error
+      ? { key: "ideas.saveFailed", params: { error }, problem: true }
+      : { key: "ideas.saveFailedGeneric", problem: true };
   }
   if (input.snoozeFailed) {
-    return { key: "ideas.snoozeFailed", params: { error }, problem: true };
+    return error
+      ? { key: "ideas.snoozeFailed", params: { error }, problem: true }
+      : { key: "ideas.snoozeFailedGeneric", problem: true };
   }
   if (input.snoozeConflict) {
     return { key: "ideas.snooze.conflict", problem: true };
