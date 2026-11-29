@@ -139,6 +139,55 @@ describe("RemindersStore", () => {
     expect(store.fallbacks[1]?.allDay).toBe(true);
   });
 
+  it("keeps a banner whose event arrived while the list was loading", async () => {
+    let release: (list: FallbackReminder[]) => void = () => undefined;
+    const { api, events, store } = harness({
+      fallbacks: vi.fn(
+        () =>
+          new Promise<FallbackReminder[]>((resolve) => {
+            release = resolve;
+          }),
+      ),
+    });
+    const starting = store.start();
+    await vi.waitFor(() => expect(api.fallbacks).toHaveBeenCalledTimes(1));
+    // Rust read its list before this toast was refused.
+    events.get("ideas-reminder")?.(allDayFallback);
+    release([timedFallback]);
+    await starting;
+    expect(store.fallbacks.map((item) => item.key)).toEqual([
+      timedFallback.key,
+      allDayFallback.key,
+    ]);
+
+    // A later reload starts from Rust's list again (the buffer was cleared).
+    const reload = store.loadFallbacks();
+    release([timedFallback]);
+    await reload;
+    expect(store.fallbacks.map((item) => item.key)).toEqual([timedFallback.key]);
+  });
+
+  it("restores a dismissed banner when Rust cannot drop it", async () => {
+    const { api, events, store } = harness({
+      dismissFallback: vi.fn(async () => {
+        throw new Error("ipc down");
+      }),
+    });
+    await store.start();
+    events.get("ideas-reminder")?.(timedFallback);
+    events.get("ideas-reminder")?.(allDayFallback);
+
+    store.dismissFallback(timedFallback.key);
+    expect(store.fallbacks.map((item) => item.key)).toEqual([allDayFallback.key]);
+    await vi.waitFor(() =>
+      expect(store.fallbacks.map((item) => item.key)).toEqual([
+        timedFallback.key,
+        allDayFallback.key,
+      ]),
+    );
+    expect(api.dismissFallback).toHaveBeenCalledWith(timedFallback.key);
+  });
+
   it("drops a toast-snoozed idea's banners on ideas-changed", async () => {
     const { events, store } = harness({
       fallbacks: vi.fn(async () => [timedFallback, allDayFallback]),

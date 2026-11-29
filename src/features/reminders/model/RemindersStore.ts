@@ -68,6 +68,10 @@ export class RemindersStore {
   private pendingPatch: Partial<ReminderSettings> | null = null;
   private unlisten: Array<() => void> = [];
   private readonly ideasChanged = new Set<() => void>();
+  /** `loadFallbacks` calls in flight. */
+  private fallbackLoads = 0;
+  /** `ideas-reminder` events that arrived while a load was in flight. */
+  private arrivedDuringLoad: FallbackReminder[] = [];
 
   constructor(deps: RemindersDeps = defaultReminderDeps) {
     this.deps = deps;
@@ -104,16 +108,29 @@ export class RemindersStore {
    * once hideTitles is on so titles already on screen are dropped.
    */
   async loadFallbacks(): Promise<void> {
+    this.fallbackLoads += 1;
     try {
       const listed = await this.deps.api.fallbacks();
       runInAction(() => {
         this.fallbacks = [];
         for (const entry of listed) {
-          this.applyFallback(entry);
+          this.addFallback(readFallback(entry));
+        }
+        // A refused toast reported while the list was being read may be
+        // missing from it; keep it instead of losing it to the replace.
+        for (const reminder of this.arrivedDuringLoad) {
+          this.addFallback(reminder);
         }
       });
     } catch {
       // Best effort: the next refused toast arrives as an event anyway.
+    } finally {
+      runInAction(() => {
+        this.fallbackLoads -= 1;
+        if (this.fallbackLoads === 0) {
+          this.arrivedDuringLoad = [];
+        }
+      });
     }
   }
 
@@ -248,6 +265,13 @@ export class RemindersStore {
   /** Queues every failed toast in a tick; duplicates from the same trigger fold. */
   applyFallback(payload: unknown): void {
     const reminder = readFallback(payload);
+    if (reminder && this.fallbackLoads > 0) {
+      this.arrivedDuringLoad.push(reminder);
+    }
+    this.addFallback(reminder);
+  }
+
+  private addFallback(reminder: FallbackReminder | null): void {
     if (!reminder) {
       return;
     }
@@ -308,9 +332,27 @@ export class RemindersStore {
     void this.deps.api.dismissDigest().catch(() => undefined);
   }
 
+  /**
+   * Hides the banner and tells Rust. When Rust cannot drop it, the banner
+   * comes back in its place (it would return on the next reload anyway).
+   */
   dismissFallback(key: string): void {
+    const index = this.fallbacks.findIndex((entry) => entry.key === key);
+    if (index < 0) {
+      return;
+    }
+    const removed = this.fallbacks[index];
     this.fallbacks = this.fallbacks.filter((entry) => entry.key !== key);
-    void this.deps.api.dismissFallback(key).catch(() => undefined);
+    void this.deps.api.dismissFallback(key).catch(() => {
+      runInAction(() => {
+        if (this.fallbacks.some((entry) => entry.key === key)) {
+          return;
+        }
+        const next = [...this.fallbacks];
+        next.splice(Math.min(index, next.length), 0, removed);
+        this.fallbacks = next.slice(-MAX_FALLBACKS);
+      });
+    });
   }
 
   dismissError(): void {
