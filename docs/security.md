@@ -57,6 +57,11 @@ This document records the boundary and the accepted residual risks.
 
 ## Notes widget and quick capture (1.9, in development)
 
+- **Main-only `app_locale_set`.** The main window tells Rust its UI language so the reminder
+  toast buttons are translated. The command is granted only in `capabilities/main.json`
+  (`allow-app-locale-set`); `notes` and `capture` cannot call it. It accepts only `en`, `ru` or
+  `zh` (anything else is refused), stores the value as `locale` in `settings.json` and only
+  re-registers the toast action titles; it reads no data and returns nothing.
 - **Window permission boundaries.** `main`, `notes` and `capture` each have their own capability
   file. The secondary windows get no `core:event` permission, no reminder or settings command,
   and no plugin API; the `notes` window has only its own window commands and
