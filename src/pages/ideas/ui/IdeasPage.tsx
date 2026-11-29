@@ -40,6 +40,7 @@ import { IdeaDrawer, type IdeaProjectOption } from "./IdeaDrawer";
 import { IdeaRow } from "./IdeaRow";
 import { IdeasCalendar } from "./IdeasCalendar";
 import { IdeasReviewPanel } from "./IdeasReview";
+import { useActionErrorToast } from "./useActionErrorToast";
 
 /** How long the one-shot completion fade class stays on a row. */
 const JUST_DONE_MS = 600;
@@ -223,13 +224,8 @@ export const IdeasPage = observer(function IdeasPage({
     }
   }, [openError, ideas, notify, locale]);
 
-  const actionError = ideas.actionError;
-  useEffect(() => {
-    // The open drawer renders its own error above its backdrop.
-    if (actionError && !ideas.drawerOpen) {
-      notify(actionError, "error", undefined, ideas.dismissError);
-    }
-  }, [actionError, ideas, notify]);
+  // The open drawer renders its own error; a closed one hands it to a toast.
+  useActionErrorToast(ideas.actionError, ideas.drawerOpen, notify, ideas.dismissError);
 
   const quickAddError = ideas.quickAddError;
   useEffect(() => {
