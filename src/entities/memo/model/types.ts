@@ -13,7 +13,6 @@ export type MemoStatus = (typeof MEMO_STATUSES)[number];
 export const MEMO_TITLE_MAX = 200;
 export const MEMO_BODY_MAX_BYTES = 64 * 1024;
 
-/** UTF-8 size of a memo body, the unit of the engine's 64 KiB limit. */
 /**
  * The CAS token every memo write needs (`expected_updated_at`). `null` when
  * the engine sent none: such a memo cannot be edited, and every caller treats
@@ -24,6 +23,7 @@ export function requireRevision(memo: Pick<Memo, "updatedAt">): string | null {
   return revision ? revision : null;
 }
 
+/** UTF-8 size of a memo body, the unit of the engine's 64 KiB limit. */
 export function memoBodyBytes(body: string): number {
   return new TextEncoder().encode(body).length;
 }
