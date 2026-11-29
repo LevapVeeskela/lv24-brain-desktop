@@ -8,7 +8,6 @@ export {
   daysOverdue,
   dueChip,
   dueInputs,
-  endOfLocalWeek,
   formatIdeaDue,
   formatLeadParts,
   ideaDueDay,
