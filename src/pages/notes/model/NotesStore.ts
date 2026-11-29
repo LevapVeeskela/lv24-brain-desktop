@@ -4,6 +4,7 @@ import {
   MEMO_TITLE_MAX,
   MemoConflictError,
   MemoProblemError,
+  requireRevision,
   memoBodyBytes,
   type Memo,
   type MemoCreateInput,
@@ -186,7 +187,7 @@ export class NotesStore {
   }
 
   get missingRevision(): boolean {
-    return this.selected !== null && !this.selected.updatedAt;
+    return this.selected !== null && requireRevision(this.selected) === null;
   }
 
   get trashedSelected(): boolean {
@@ -436,7 +437,8 @@ export class NotesStore {
     const conflict = this.conflict;
     const id = this.selectedId;
     if (!conflict || !id) return;
-    const revision = conflict.currentRevision ?? conflict.theirs?.updatedAt;
+    const revision =
+      conflict.currentRevision ?? (conflict.theirs ? requireRevision(conflict.theirs) : null);
     if (!revision) {
       this.saveError = null;
       this.errorKind = "missingRevision";
@@ -714,8 +716,11 @@ export class NotesStore {
     this.errorKind = null;
     this.saveError = null;
     if (job.version === this.version) this.dirty = false;
-    this.saveState = memo.updatedAt ? "saved" : "error";
-    if (!memo.updatedAt) this.errorKind = "missingRevision";
+    if (requireRevision(memo)) {
+      this.saveState = "saved";
+    } else {
+      this.markMissingRevision();
+    }
     if (!this.dirty) this.onClean();
   }
 
@@ -777,12 +782,17 @@ export class NotesStore {
     this.draft = { title: memo.title, body: memo.body };
     this.draftKey += 1;
     this.saved = { draftKey: this.draftKey, version: this.version };
-    if (memo.updatedAt) {
+    if (requireRevision(memo)) {
       this.saveState = "idle";
     } else {
-      this.saveState = "error";
-      this.errorKind = "missingRevision";
+      this.markMissingRevision();
     }
+  }
+
+  /** A memo without a revision can never be written; say so once, the same way. */
+  private markMissingRevision(): void {
+    this.saveState = "error";
+    this.errorKind = "missingRevision";
   }
 
   private resetEditorState(): void {
@@ -797,7 +807,8 @@ export class NotesStore {
   }
 
   private rememberRevision(memo: Memo): void {
-    if (memo.updatedAt) this.revisions.set(memo.id, memo.updatedAt);
+    const revision = requireRevision(memo);
+    if (revision) this.revisions.set(memo.id, revision);
   }
 
   private upsertItem(memo: Memo): void {

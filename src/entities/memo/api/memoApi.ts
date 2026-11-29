@@ -165,7 +165,9 @@ function memoError(
   }
   const detail = (body as ConflictEnvelope | undefined)?.error;
   const problem = detail?.problem;
-  if (problem) {
+  // The engine sends a problem file as a 409 with code `conflict`; another
+  // code carrying a `problem` field is not that contract.
+  if (problem && base.code === "conflict") {
     return new MemoProblemError(base.message, {
       path: typeof problem.path === "string" ? problem.path : "",
       reason: typeof problem.reason === "string" ? problem.reason : "",

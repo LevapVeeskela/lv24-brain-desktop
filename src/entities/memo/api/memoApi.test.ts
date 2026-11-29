@@ -300,6 +300,21 @@ describe("memoApi.update", () => {
     });
   });
 
+  it("types a 409 as a problem file only with the conflict code", async () => {
+    invoke.mockResolvedValue(
+      json(409, {
+        error: {
+          code: "duplicate",
+          message: "already exists",
+          problem: { path: "p.md", reason: "bad" },
+        },
+      }),
+    );
+    const error = await memoApi.get("m").catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(MemoProblemError);
+    expect(error).toMatchObject({ status: 409, code: "duplicate" });
+  });
+
   it("types a problem-file 409 on get as MemoProblemError", async () => {
     invoke.mockResolvedValue(
       json(409, {
