@@ -4,9 +4,16 @@
  * never be dropped: the inbox lives at module level and outlives component
  * remounts (React.StrictMode runs effects twice in dev).
  */
+/**
+ * `fresh` is true for a value Rust just handed out: a new open request, even
+ * when it names the same context as before. A replay of the held value to a
+ * (re)mounted listener is not fresh.
+ */
+export type ContextListener = (context: string, fresh: boolean) => void;
+
 export class ContextInbox {
   private current: string | null = null;
-  private readonly listeners = new Set<(context: string) => void>();
+  private readonly listeners = new Set<ContextListener>();
 
   constructor(private readonly take: () => Promise<string | null>) {}
 
@@ -16,7 +23,7 @@ export class ContextInbox {
       (context) => {
         if (!context) return;
         this.current = context;
-        for (const listener of this.listeners) listener(context);
+        for (const listener of this.listeners) listener(context, true);
       },
       () => {
         // A failed pull keeps the current context; the next focus retries.
@@ -25,9 +32,9 @@ export class ContextInbox {
   }
 
   /** Delivers the current context (if any) now and every later one. */
-  subscribe(listener: (context: string) => void): () => void {
+  subscribe(listener: ContextListener): () => void {
     this.listeners.add(listener);
-    if (this.current) listener(this.current);
+    if (this.current) listener(this.current, false);
     return () => {
       this.listeners.delete(listener);
     };
@@ -48,7 +55,7 @@ export interface ContextPullTargets {
  */
 export function startContextPull(
   inbox: ContextInbox,
-  onContext: (context: string) => void,
+  onContext: ContextListener,
   targets: ContextPullTargets,
 ): () => void {
   const pull = (): void => {

@@ -254,8 +254,13 @@ export class NotesStore {
    * every subscriber, so the same string twice is a no-op and never creates
    * a note.
    */
-  async applyContext(raw: string): Promise<void> {
-    if (raw === this.lastRaw) return;
+  /**
+   * Switches to the context `raw`. A replay of the current one is ignored;
+   * `fresh` (a new open request from Rust) re-applies it, so reopening notes
+   * from the same idea returns to that idea after a filter or note change.
+   */
+  async applyContext(raw: string, options: { fresh?: boolean } = {}): Promise<void> {
+    if (raw === this.lastRaw && !options.fresh) return;
     const parsed = parseNotesContext(raw);
     if (!parsed) return;
     // Save the current draft in ITS context before anything switches. Text

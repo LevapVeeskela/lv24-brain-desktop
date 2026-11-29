@@ -66,6 +66,31 @@ describe("startContextPull", () => {
     expect(secondMount).toEqual(["idea:idea-x"]);
   });
 
+  it("marks a value Rust handed out as fresh and a replay as not", async () => {
+    const t = targets();
+    const inbox = new ContextInbox(
+      vi
+        .fn<() => Promise<string | null>>()
+        .mockResolvedValueOnce("idea:idea-a")
+        .mockResolvedValueOnce("idea:idea-a")
+        .mockResolvedValue(null),
+    );
+    const seen: Array<[string, boolean]> = [];
+    const stop = startContextPull(inbox, (context, fresh) => seen.push([context, fresh]), t);
+    await flush();
+    // The same idea opened again: Rust hands it out again, fresh.
+    t.window.dispatchEvent(new Event("focus"));
+    await flush();
+    stop();
+    startContextPull(inbox, (context, fresh) => seen.push([context, fresh]), t);
+    await flush();
+    expect(seen).toEqual([
+      ["idea:idea-a", true],
+      ["idea:idea-a", true],
+      ["idea:idea-a", false],
+    ]);
+  });
+
   it("hands the held context to a later mount", async () => {
     const t = targets();
     const inbox = new ContextInbox(

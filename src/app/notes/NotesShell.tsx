@@ -53,9 +53,9 @@ export function NotesShell({
     () =>
       startContextPull(
         inbox,
-        (next) => {
+        (next, fresh) => {
           setContext(next);
-          void store.applyContext(next);
+          void store.applyContext(next, { fresh });
         },
         { window, document },
       ),

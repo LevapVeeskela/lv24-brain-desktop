@@ -312,6 +312,24 @@ describe("NotesStore context and filters", () => {
     expect(source.create).not.toHaveBeenCalled();
   });
 
+  it("a fresh open of the same context returns to it after a filter change", async () => {
+    const fake = createFakeMemosSource({ now, memos: [memoFixture()] });
+    const source = spySource(fake);
+    const store = new NotesStore({ source });
+
+    await store.applyContext("idea:idea-1");
+    await store.setFilter("all");
+    expect(store.filter).toBe("all");
+
+    await store.applyContext("idea:idea-1");
+    expect(store.filter).toBe("all"); // a replay changes nothing
+
+    await store.applyContext("idea:idea-1", { fresh: true });
+    expect(store.filter).toBe("context");
+    expect(store.context).toEqual({ kind: "idea", id: "idea-1" });
+    expect(source.list).toHaveBeenLastCalledWith(expect.objectContaining({ ideaId: "idea-1" }));
+  });
+
   it("maps the filters to list queries", async () => {
     const fake = createFakeMemosSource({ now });
     const source = spySource(fake);
