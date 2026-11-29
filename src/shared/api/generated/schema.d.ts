@@ -3447,7 +3447,7 @@ export interface components {
             /** @description The title, or one derived from the first body line. */
             effective_title: string;
             /** @description Markdown, redacted on write, at most 64 KiB. */
-            body?: string;
+            body: string;
             /** @enum {string} */
             author: "human" | "agent";
             /** @description The agent harness of an agent memo; empty otherwise. */
