@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { renderPage } from "@/test/render";
 import { createFakeMemosSource, memoFixture } from "../api/fakeMemos";
 import { NotesStore } from "../model/NotesStore";
-import { NotesPage } from "./NotesPage";
+import { NotesPage, notesSectionOrder } from "./NotesPage";
 
 const windowApi = { hide: async () => undefined };
 
@@ -58,6 +58,23 @@ describe("NotesPage", () => {
     expect(html).toContain(">Keep mine<");
     expect(html).toContain(">Take theirs<");
     expect(html).toContain("their text");
+    // "Your text" is shown once, in the panel, not again in the textarea.
+    expect(html).not.toMatch(/<textarea[^>]*data-testid="notes-editor"/);
+  });
+
+  it("puts the find row before the picker and editor, and after them when short", () => {
+    expect(notesSectionOrder(false)).toEqual(["find", "pick", "layout"]);
+    expect(notesSectionOrder(true)).toEqual(["pick", "layout", "find"]);
+    // No media in the node renderer: the default order is the DOM order.
+    const html = renderPage(<NotesPage store={storeWith()} windowApi={windowApi} />, "en");
+    expect(html.indexOf('data-testid="notes-search"')).toBeLessThan(
+      html.indexOf('data-testid="notes-list-select"'),
+    );
+  });
+
+  it("names the New note button even when its label is hidden", () => {
+    const html = renderPage(<NotesPage store={storeWith()} windowApi={windowApi} />, "en");
+    expect(html).toMatch(/aria-label="New note"[^>]*data-testid="notes-new"/);
   });
 
   it("marks a problem file read-only with a git hint", () => {

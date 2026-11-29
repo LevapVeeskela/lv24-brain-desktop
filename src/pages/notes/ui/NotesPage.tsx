@@ -1,6 +1,7 @@
-import { useEffect, type KeyboardEvent } from "react";
+import { useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { observer } from "mobx-react-lite";
 import { useI18n } from "@/shared/i18n";
+import { useMediaQuery } from "@/shared/lib/useMediaQuery";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { useFeedback } from "@/shared/ui/Feedback";
@@ -55,6 +56,20 @@ function useTrashUndo(store: NotesStore): void {
   }, [trashed, store, notify, dismiss, locale]);
 }
 
+/** Height below which the note picker and the editor come first. */
+export const NOTES_SHORT_QUERY = "(max-height: 420px)";
+
+export type NotesSection = "find" | "pick" | "layout";
+
+/**
+ * DOM order of the page sections; it is also the visual and the Tab order.
+ * Short windows (320×360, 200 % zoom) put the picker and the editor first and
+ * the context, filters and search after them.
+ */
+export function notesSectionOrder(short: boolean): NotesSection[] {
+  return short ? ["pick", "layout", "find"] : ["find", "pick", "layout"];
+}
+
 /** K1 notes widget: filters + search, the list (or a select when narrow) and the editor. */
 export const NotesPage = observer(function NotesPage({
   store,
@@ -65,6 +80,7 @@ export const NotesPage = observer(function NotesPage({
 }) {
   const { t } = useI18n();
   useTrashUndo(store);
+  const short = useMediaQuery(NOTES_SHORT_QUERY);
   const filters = visibleFilters(store);
   const context = contextLabel(store.context, store.contextTitle, t);
 
@@ -82,9 +98,8 @@ export const NotesPage = observer(function NotesPage({
     void hideAfterFlush(store, windowApi);
   };
 
-  return (
-    <div className="notes-page" data-testid="notes-page-root" onKeyDown={onKeyDown}>
-      <div className="notes-toolbar">
+  const find = (
+    <div className="notes-toolbar" key="find">
         <p className="notes-context" data-testid="notes-context" title={context}>
           {context}
         </p>
@@ -132,23 +147,37 @@ export const NotesPage = observer(function NotesPage({
             data-testid="notes-search"
           />
         </div>
-        <div className="notes-toolbar-row notes-pick-row">
-          <NoteListSelect store={store} />
-          <Button
-            className="notes-new"
-            onClick={() => void store.newNote()}
-            title={t("notes.new")}
-            data-testid="notes-new"
-          >
-            <span className="notes-new-icon" aria-hidden="true">+</span>
-            <span className="notes-new-label">{t("notes.new")}</span>
-          </Button>
-        </div>
+    </div>
+  );
+  const sections: Record<NotesSection, ReactNode> = {
+    find,
+    pick: (
+      <div className="notes-toolbar-row notes-pick-row" key="pick">
+        <NoteListSelect store={store} />
+        {/* The visible label hides in very narrow windows; aria-label keeps the name. */}
+        <Button
+          className="notes-new"
+          onClick={() => void store.newNote()}
+          title={t("notes.new")}
+          aria-label={t("notes.new")}
+          data-testid="notes-new"
+        >
+          <span className="notes-new-icon" aria-hidden="true">+</span>
+          <span className="notes-new-label" aria-hidden="true">{t("notes.new")}</span>
+        </Button>
       </div>
-      <div className="notes-layout">
+    ),
+    layout: (
+      <div className="notes-layout" key="layout">
         <NoteList store={store} />
         <NoteEditor store={store} />
       </div>
+    ),
+  };
+
+  return (
+    <div className="notes-page" data-testid="notes-page-root" onKeyDown={onKeyDown}>
+      {notesSectionOrder(short).map((section) => sections[section])}
       <ConfirmDialog
         open={store.personalConfirm}
         title={t("notes.personal.title")}

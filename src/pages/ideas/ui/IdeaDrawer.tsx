@@ -24,6 +24,7 @@ import {
   wrappedFocusableIndex,
 } from "@/shared/lib/focus";
 import { formatDateTime } from "@/shared/lib/format";
+import { useBottomInset } from "@/shared/lib/useBottomInset";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { useFeedback } from "@/shared/ui/Feedback";
@@ -50,7 +51,6 @@ import {
 import { ideaSourceText } from "../model/format";
 import { snoozeChoices, type IdeaSnoozeResult } from "../model/snooze";
 import { IdeaSnoozeMenu } from "./IdeaSnoozeMenu";
-import { useFooterOffset } from "./useFooterOffset";
 import { IDEA_PRIORITY_LABEL_KEYS, IDEA_STATUS_LABEL_KEYS } from "./labels";
 
 export interface IdeaProjectOption {
@@ -152,7 +152,7 @@ export function IdeaDrawer({
 
   // Toasts must not cover the footer: the channel lifts by its measured height
   // while a drawer is open.
-  useFooterOffset(footerRef);
+  useBottomInset(footerRef, "--idea-drawer-footer-height");
   useEffect(() => {
     document.body.classList.add("has-idea-drawer");
     return () => document.body.classList.remove("has-idea-drawer");

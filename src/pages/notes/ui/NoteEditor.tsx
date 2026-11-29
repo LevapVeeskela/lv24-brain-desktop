@@ -1,7 +1,9 @@
 import { observer } from "mobx-react-lite";
+import { useRef } from "react";
 import { MEMO_BODY_MAX_BYTES, MEMO_TITLE_MAX } from "@/entities/memo";
 import { useI18n } from "@/shared/i18n";
 import { formatRelativeTime } from "@/shared/lib/format";
+import { useBottomInset } from "@/shared/lib/useBottomInset";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
@@ -110,6 +112,9 @@ export const NoteEditor = observer(function NoteEditor({ store }: { store: Notes
   const { t } = useI18n();
   const readOnly = !store.editable;
   const memo = store.selected;
+  const actionsRef = useRef<HTMLDivElement>(null);
+  // The undo toast sits above this row, never on top of it.
+  useBottomInset(actionsRef, "--notes-actions-inset");
   return (
     <section className="notes-editor-pane" aria-label={t("notes.editor")}>
       <EditorNotices store={store} />
@@ -124,7 +129,9 @@ export const NoteEditor = observer(function NoteEditor({ store }: { store: Notes
         aria-label={t("notes.titleLabel")}
         data-testid="notes-title"
       />
-      {store.preview ? (
+      {store.conflict ? null : store.preview ? (
+        // While a conflict is open its "Your text" column shows the draft; a
+        // second copy in the textarea below would only repeat it.
         <div className="notes-preview" data-testid="notes-preview" tabIndex={0} aria-label={t("notes.preview")}>
           <MarkdownBody body={store.draft.body} className="record-body notes-markdown" />
         </div>
@@ -156,7 +163,7 @@ export const NoteEditor = observer(function NoteEditor({ store }: { store: Notes
           </span>
         ) : null}
       </div>
-      <div className="notes-editor-actions" role="toolbar" aria-label={t("notes.toolbar")}>
+      <div className="notes-editor-actions" ref={actionsRef} role="toolbar" aria-label={t("notes.toolbar")}>
         <Button variant="ghost" aria-pressed={store.preview} onClick={store.togglePreview} data-testid="notes-preview-toggle">
           {t("notes.preview")}
         </Button>

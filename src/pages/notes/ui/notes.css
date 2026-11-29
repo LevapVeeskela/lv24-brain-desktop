@@ -301,20 +301,15 @@
   }
 }
 
-/* Very narrow (about 200 % zoom): "New note" becomes a "+" with the label as its name. */
+/* Very narrow (about 200 % zoom): "New note" becomes a "+"; the button's
+   aria-label keeps its name, so the label simply hides. */
 @media (max-width: 359px) {
   .notes-new-icon {
     display: inline;
   }
 
   .notes-new-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    display: none;
   }
 
   .notes-search-row {
@@ -344,30 +339,20 @@
 }
 
 /*
- * Very short windows (320×360, 200 % zoom): the note picker and the editor
- * come first; context, filters and search follow below them.
+ * Very short windows (320×360, 200 % zoom): NotesPage renders the note picker
+ * and the editor first in the DOM (no CSS reordering, so Tab follows what is
+ * seen); a shorter editor keeps the action row above the fold.
  */
 @media (max-height: 420px) {
-  .notes-toolbar {
-    display: contents;
+  .notes-editor-pane .notes-textarea,
+  .notes-editor-pane .notes-preview {
+    min-height: 4rem;
   }
+}
 
-  .notes-pick-row {
-    order: 1;
-  }
-
-  .notes-layout {
-    order: 2;
-  }
-
-  .notes-context {
-    order: 3;
-  }
-
-  .notes-filters,
-  .notes-search-row {
-    order: 4;
-  }
+/* The undo toast sits above the editor action row, never on top of it. */
+body:has(.notes-editor-actions) .feedback-channel {
+  bottom: calc(var(--notes-actions-inset, 0px) + var(--space-2));
 }
 
 @media (prefers-reduced-motion: reduce) {
