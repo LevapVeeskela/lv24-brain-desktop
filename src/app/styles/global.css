@@ -66,6 +66,9 @@
   --layer-skip: 100;
   --control-check: 24px;
   --control-min: 32px;
+  /* Compact project select in the ≤860 px icon rail. */
+  --rail-project-compact: 160px;
+  --rail-project-compact-min: 110px;
 }
 
 * {
@@ -2220,24 +2223,20 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
     grid-template-columns: 1fr;
   }
 
-  /* One row: logo, compact project select, icon-only links. Labels stay in
-     the accessibility tree; the row scrolls instead of wrapping. */
+  /* Logo, compact project select, icon-only links. Labels stay in the
+     accessibility tree; a narrow window wraps the links onto a second row
+     instead of clipping them. */
   .app-rail {
     position: static;
     height: auto;
     border-inline-end: 0;
     border-bottom: 1px solid var(--border);
     flex-direction: row;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
-    overflow-x: auto;
-  }
-
-  .rail-brand,
-  .rail-project {
-    flex: 1 1 240px;
+    overflow: visible;
   }
 
   .app-rail .rail-brand {
@@ -2246,14 +2245,15 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   }
 
   .app-rail .rail-brand-copy,
-  .app-rail .rail-versions {
+  .app-rail .rail-versions,
+  .app-rail .rail-nav-label {
     display: none;
   }
 
   .app-rail .rail-project {
     position: relative;
-    flex: 0 1 160px;
-    min-width: 110px;
+    flex: 0 1 var(--rail-project-compact);
+    min-width: var(--rail-project-compact-min);
   }
 
   .app-rail .rail-project-label,
@@ -2268,9 +2268,15 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 
   .app-rail .rail-nav,
   .app-rail .rail-footer {
-    flex: none;
-    flex-wrap: nowrap;
+    flex: 0 1 auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
     gap: 0;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
   }
 
   .app-rail .rail-link {
@@ -2279,29 +2285,12 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
     padding: var(--space-2);
   }
 
+  .app-rail .rail-link.active {
+    box-shadow: inset 0 -2px var(--accent);
+  }
+
   .app-rail .rail-badge {
     margin-inline-start: 0;
-  }
-
-  .rail-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-    flex: 1 1 100%;
-  }
-
-  .rail-nav-label {
-    display: none;
-  }
-
-  .rail-footer {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    margin-top: 0;
-  }
-
-  .rail-link.active {
-    box-shadow: inset 0 -2px var(--accent);
   }
 }
 
@@ -2335,23 +2324,6 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 
 .rail-link.active {
   box-shadow: inset 3px 0 var(--accent);
-}
-
-@media (max-width: 860px) {
-  .rail-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
-    flex: 1 1 100%;
-  }
-
-  .rail-footer {
-    border-top: 0;
-    padding-top: 0;
-  }
-
-  .rail-link.active {
-    box-shadow: inset 0 -2px var(--accent);
-  }
 }
 
 .footer-actions {
