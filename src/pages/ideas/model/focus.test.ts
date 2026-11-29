@@ -5,11 +5,11 @@ import {
   dueTodayCount,
   filterIdeas,
   focusDrawerTarget,
+  keepFocusOnClose,
   groupIdeas,
   isNewIdeaRequest,
   matchesIdeaQuery,
   openIdeaCount,
-  shouldClearFocusParam,
   sortIdeas,
   todayPreview,
 } from "./focus";
@@ -160,16 +160,16 @@ describe("idea focus grouping", () => {
     expect(preview.every((idea) => idea.status === "open")).toBe(true);
   });
 
-  it("resolves the ?focus drawer target only for a loaded, known idea", () => {
+  it("resolves the ?focus drawer target once loaded, with no drawer open", () => {
     const input = {
       focusId: "overdue",
       loaded: true,
-      ideas,
       drawerId: null,
     };
     expect(focusDrawerTarget(input)).toBe("overdue");
     expect(focusDrawerTarget({ ...input, loaded: false })).toBeNull();
-    expect(focusDrawerTarget({ ...input, focusId: "missing" })).toBeNull();
+    // Beyond the loaded list (the 1000 cap): still opened, fetched by id.
+    expect(focusDrawerTarget({ ...input, focusId: "beyond-cap" })).toBe("beyond-cap");
     expect(focusDrawerTarget({ ...input, drawerId: "overdue" })).toBeNull();
     expect(focusDrawerTarget({ ...input, drawerId: "other" })).toBeNull();
     expect(
@@ -178,39 +178,24 @@ describe("idea focus grouping", () => {
     expect(focusDrawerTarget({ ...input, focusId: null })).toBeNull();
   });
 
-  it("asks to confirm Done only for the open drawer of a live idea", () => {
-    const input = {
-      confirm: "done",
-      focusId: "today",
-      drawerId: "today",
-      ideas,
-    };
+  it("asks to confirm Done for a known live idea, also over another drawer", () => {
+    const input = { confirm: "done", focusId: "today", ideas };
     expect(doneConfirmTarget(input)?.id).toBe("today");
-    // The drawer must be the focused one; the confirm never runs on its own.
-    expect(doneConfirmTarget({ ...input, drawerId: null })).toBeNull();
-    expect(doneConfirmTarget({ ...input, drawerId: "week" })).toBeNull();
     expect(doneConfirmTarget({ ...input, confirm: null })).toBeNull();
     expect(doneConfirmTarget({ ...input, confirm: "yes" })).toBeNull();
     expect(doneConfirmTarget({ ...input, focusId: null })).toBeNull();
+    // Not loaded yet (beyond the cap): it shows once the fetch adds it.
+    expect(doneConfirmTarget({ ...input, focusId: "beyond-cap" })).toBeNull();
     // Already closed: nothing to confirm.
-    expect(
-      doneConfirmTarget({ ...input, focusId: "done", drawerId: "done" }),
-    ).toBeNull();
+    expect(doneConfirmTarget({ ...input, focusId: "done" })).toBeNull();
   });
 
-  it("drops a stale ?focus param after loading", () => {
-    expect(
-      shouldClearFocusParam({ focusId: "missing", loaded: true, ideas }),
-    ).toBe(true);
-    expect(
-      shouldClearFocusParam({ focusId: "overdue", loaded: true, ideas }),
-    ).toBe(false);
-    expect(
-      shouldClearFocusParam({ focusId: "missing", loaded: false, ideas }),
-    ).toBe(false);
-    expect(shouldClearFocusParam({ focusId: null, loaded: true, ideas })).toBe(
-      false,
-    );
+  it("keeps a reminder Done for another idea when the open drawer closes", () => {
+    const input = { confirm: "done", focusId: "today", closingId: "week" };
+    expect(keepFocusOnClose(input)).toBe(true);
+    expect(keepFocusOnClose({ ...input, closingId: "today" })).toBe(false);
+    expect(keepFocusOnClose({ ...input, confirm: null })).toBe(false);
+    expect(keepFocusOnClose({ ...input, focusId: null })).toBe(false);
   });
 
   it("recognizes the tray capture parameter", () => {

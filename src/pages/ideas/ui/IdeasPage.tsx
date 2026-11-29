@@ -29,7 +29,7 @@ import {
   doneConfirmTarget,
   focusDrawerTarget,
   isNewIdeaRequest,
-  shouldClearFocusParam,
+  keepFocusOnClose,
 } from "../model/focus";
 import {
   isTypingTarget,
@@ -125,35 +125,34 @@ export const IdeasPage = observer(function IdeasPage({
       dismissedFocusRef.current = null;
       return;
     }
-    // One drawer at a time: a new ?focus is ignored while another is open,
-    // because replacing it could discard unsaved edits in the current drawer.
+    // One drawer at a time: a new ?focus waits while another is open, because
+    // replacing it could discard unsaved edits in the current drawer.
     const target = focusDrawerTarget({
       focusId,
       loaded: ideas.loaded,
-      ideas: ideas.items,
       drawerId: ideas.drawerId,
       dismissedFocusId: dismissedFocusRef.current,
     });
-    if (target) {
-      ideas.openDrawer(target);
-    }
-  }, [focusId, ideas, ideas.loaded, ideas.items, ideas.drawerId]);
-
-  useEffect(() => {
-    if (
-      !shouldClearFocusParam({
-        focusId,
-        loaded: ideas.loaded,
-        ideas: ideas.items,
-      })
-    ) {
+    if (!target) {
       return;
     }
-    const next = new URLSearchParams(params);
-    next.delete("focus");
-    next.delete("confirm");
-    setParams(next, { replace: true });
-  }, [focusId, ideas.loaded, ideas.items, params, setParams]);
+    // Consumed once. An id beyond the loaded list is fetched by id; a failed
+    // read (a stale or deleted idea) is toasted and leaves the URL.
+    dismissedFocusRef.current = target;
+    void ideas.openDrawer(target).then(() => {
+      if (ideas.drawerId !== target) {
+        setParams(
+          (current) => {
+            const next = new URLSearchParams(current);
+            next.delete("focus");
+            next.delete("confirm");
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    });
+  }, [focusId, ideas, ideas.loaded, ideas.drawerId, setParams]);
 
   useEffect(() => {
     if (!isNewIdeaRequest(newIdeaParam)) {
@@ -261,8 +260,13 @@ export const IdeasPage = observer(function IdeasPage({
   );
 
   const closeDrawer = (): void => {
-    dismissedFocusRef.current = focusId;
+    const closingId = ideas.drawerId;
     ideas.closeDrawer();
+    if (keepFocusOnClose({ confirm: confirmParam, focusId, closingId })) {
+      // A reminder's Done for another idea arrived meanwhile: open it next.
+      return;
+    }
+    dismissedFocusRef.current = focusId;
     if (params.has("focus") || params.has("confirm")) {
       const next = new URLSearchParams(params);
       next.delete("focus");
@@ -276,7 +280,6 @@ export const IdeasPage = observer(function IdeasPage({
   const doneConfirm = doneConfirmTarget({
     confirm: confirmParam,
     focusId,
-    drawerId: ideas.drawerId,
     ideas: ideas.items,
   });
   const clearConfirmParam = (): void => {

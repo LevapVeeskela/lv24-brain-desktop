@@ -140,14 +140,16 @@ export function dueTodayCount(ideas: readonly Idea[], now: Date): number {
 
 /**
  * Focus drawer opener for `?focus=`. Only one drawer exists at a time: while
- * any drawer is open a second focus request (notification, dashboard card) is
- * ignored on purpose, because switching could discard unsaved edits. A consumed
- * param is dismissed until the router clears it, so closing cannot reopen it.
+ * any drawer is open a second focus request (notification, dashboard card)
+ * waits, because switching could discard unsaved edits. An id outside the
+ * loaded list (beyond the 1000 cap) is still a target: the store fetches it
+ * by id, and a failed read is reported instead of dropped silently. A
+ * consumed param is dismissed until the router clears it, so closing cannot
+ * reopen it.
  */
 export function focusDrawerTarget(input: {
   focusId: string | null;
   loaded: boolean;
-  ideas: readonly Idea[];
   drawerId: string | null;
   dismissedFocusId?: string | null;
 }): string | null {
@@ -159,43 +161,42 @@ export function focusDrawerTarget(input: {
   ) {
     return null;
   }
-  return input.ideas.some((idea) => idea.id === input.focusId)
-    ? input.focusId
-    : null;
+  return input.focusId;
+}
+
+/**
+ * Closing a drawer normally consumes `?focus`/`?confirm`. A reminder's Done
+ * for another idea that arrived while this drawer was open is kept, so that
+ * idea's drawer and its confirm come next instead of being lost.
+ */
+export function keepFocusOnClose(input: {
+  confirm: string | null;
+  focusId: string | null;
+  closingId: string | null;
+}): boolean {
+  return (
+    input.confirm === "done" &&
+    input.focusId !== null &&
+    input.focusId !== input.closingId
+  );
 }
 
 /**
  * The idea a reminder's "Done" asks about (`?focus=<id>&confirm=done`). The
- * prompt shows only over that idea's open drawer and only while the idea is
+ * prompt shows as soon as the idea is known (loaded, or fetched by id beyond
+ * the cap), also over another idea's open drawer, and only while the idea is
  * still live; the page completes it only when the user confirms.
  */
 export function doneConfirmTarget(input: {
   confirm: string | null;
   focusId: string | null;
-  drawerId: string | null;
   ideas: readonly Idea[];
 }): Idea | null {
-  if (
-    input.confirm !== "done" ||
-    !input.focusId ||
-    input.drawerId !== input.focusId
-  ) {
+  if (input.confirm !== "done" || !input.focusId) {
     return null;
   }
   const idea = input.ideas.find((candidate) => candidate.id === input.focusId);
   return idea && !isClosedIdeaStatus(idea.status) ? idea : null;
-}
-
-/** A stale `?focus=` should leave the URL instead of silently doing nothing. */
-export function shouldClearFocusParam(input: {
-  focusId: string | null;
-  loaded: boolean;
-  ideas: readonly Idea[];
-}): boolean {
-  if (!input.focusId || !input.loaded) {
-    return false;
-  }
-  return !input.ideas.some((idea) => idea.id === input.focusId);
 }
 
 /** Tray "New idea" opens `#/ideas?new=1`; the page focuses quick add once. */
