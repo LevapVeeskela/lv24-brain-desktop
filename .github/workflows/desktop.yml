@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       engine_version:
-        description: "LV24 Brain engine version to bundle (for example 0.28.0)"
+        description: "LV24 Brain engine version to bundle (for example 0.29.0; desktop 1.9 requires >= 0.29.0)"
         required: false
         type: string
-        default: "0.28.0"
+        default: "0.29.0"
       signed:
         description: "Create updater artifacts and signatures (requires TAURI_SIGNING_PRIVATE_KEY)"
         required: false
@@ -400,14 +400,41 @@ jobs:
           TAG: ${{ inputs.tag }}
           ENGINE_VERSION: ${{ inputs.engine_version }}
         run: |
+          set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
-          cat > release-notes.md <<EOF
-          LV24 Brain desktop $TAG (version $VERSION).
-
-          - Bundled LV24 Brain engine: $ENGINE_VERSION
-          - Windows and macOS installers are unsigned; SmartScreen and Gatekeeper warnings are expected.
-          - Updater artifacts are Ed25519-signed; latest.json embeds those signatures.
-          EOF
+          NOTES_FILE="docs/release-$VERSION.md"
+          if [ ! -f "$NOTES_FILE" ]; then
+            echo "::error::$NOTES_FILE is missing; write the release note before publishing"
+            exit 1
+          fi
+          # GitHub release body: the release note without its H1 title and its
+          # pre-publish "Status:" paragraph, then the build facts.
+          {
+            tr -d '\r' < "$NOTES_FILE" | sed '1s/^\xEF\xBB\xBF//' | awk '
+              NR == 1 && /^# / { next }
+              !body && /^Status:/ { skip = 1; next }
+              skip && NF { next }
+              skip { skip = 0; next }
+              !body && !NF { next }
+              { body = 1; print }'
+            printf '\n---\n\n'
+            echo "- Bundled LV24 Brain engine: $ENGINE_VERSION"
+            echo "- Windows and macOS installers are unsigned; SmartScreen and Gatekeeper warnings are expected."
+            echo "- Updater artifacts are Ed25519-signed; latest.json embeds those signatures."
+          } > release-notes.md
+          # Updater dialog (latest.json): the first paragraph of "## Summary", on one line.
+          SUMMARY="$(tr -d '\r' < "$NOTES_FILE" | awk '
+            /^## Summary *$/ { inside = 1; next }
+            inside && /^#/ { exit }
+            inside && NF { text = text (text == "" ? "" : " ") $0; seen = 1; next }
+            inside && seen { exit }
+            END { print text }')"
+          if [ -z "$SUMMARY" ]; then
+            echo "::error::$NOTES_FILE has no '## Summary' paragraph for latest.json"
+            exit 1
+          fi
+          printf '%s Bundled engine %s.\n' "$SUMMARY" "$ENGINE_VERSION" > updater-notes.txt
+          cat updater-notes.txt
 
       - name: Build latest.json
         shell: bash
@@ -420,7 +447,7 @@ jobs:
             --tag "$TAG" \
             --version "$VERSION" \
             --repo "${{ github.repository }}" \
-            --notes "$(cat release-notes.md)" \
+            --notes "$(cat updater-notes.txt)" \
             --out release/latest.json
           if grep -q '%20' release/latest.json; then
             echo "::error::latest.json contains space-encoded URLs; GitHub stores release assets with dots"

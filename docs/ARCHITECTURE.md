@@ -1,6 +1,6 @@
 # LV24 Brain Desktop — system design
 
-Status: current for desktop **1.8.0** (2026-11-27). The older
+Status: current for desktop **1.9.0** (2026-11-29). The older
 [architecture-deep-dive.md](architecture-deep-dive.md) remains as a historical
 deep dive into the WP5.1–WP5.5 implementation and desktop 1.2 detail; this file
 is the current source of truth for the system.

@@ -1,8 +1,8 @@
 # localapi-v1 contract
 
 `localapi-v1.json` is a byte-identical copy of the engine contract at
-`internal/adapters/localapi/openapi.json` (LV24 Brain v0.28.0 Ideas contract,
-desktop 1.8.0).
+`internal/adapters/localapi/openapi.json` (LV24 Brain v0.29.0 contract with
+memos and idea snooze/review/proposals, desktop 1.9.0).
 Do not edit it by hand. When the engine contract changes:
 
 1. Copy the new `openapi.json` over this file.

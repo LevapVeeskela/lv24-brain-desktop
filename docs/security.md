@@ -1,4 +1,4 @@
-# Security model (v1.8.0)
+# Security model (v1.9.0)
 
 The shell is the only component that ever holds the local API bearer token.
 This document records the boundary and the accepted residual risks.
@@ -55,7 +55,7 @@ This document records the boundary and the accepted residual risks.
 - **Single instance.** One shell per user session; agent duplication is also
   prevented by the engine's per-data-dir OS lock.
 
-## Notes widget and quick capture (1.9, in development)
+## Notes widget and quick capture (1.9)
 
 - **Main-only `app_locale_set`.** The main window tells Rust its UI language so the reminder
   toast buttons are translated. The command is granted only in `capabilities/main.json`

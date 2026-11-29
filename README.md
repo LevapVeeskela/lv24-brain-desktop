@@ -24,8 +24,8 @@ runner and background agent that you can inspect and control from one window.
 
 | Item | Value |
 |---|---|
-| Version | 1.8.0 published (tag `v1.8.0`, GitHub Release 2026-11-27; `package.json`, `src-tauri/Cargo.toml`). 1.9 (Notes widget) is in progress on `feat/1.9-notes`, not tagged |
-| Ship state | 1.8.0 is public and targets engine 0.28.0, whose checksums are pinned. 1.9 will need engine 0.29.0 (unreleased); see [docs/release.md](docs/release.md) |
+| Version | 1.9.0 (`package.json`, `src-tauri/Cargo.toml`; release commit, tag `v1.9.0` pending). 1.8.0 is the latest published release (GitHub Release 2026-11-27) |
+| Ship state | 1.9.0 (Notes widget) targets engine 0.29.0; packaging waits for the 0.29.0 checksum pin after the engine release. See [docs/release-1.9.0.md](docs/release-1.9.0.md) |
 | Visibility | Public |
 | Repo | <https://github.com/LevapVeeskela/lv24-brain-desktop> |
 | Prod | Desktop installers from GitHub Releases (owner-gated); no web deployment |
@@ -44,7 +44,7 @@ runner and background agent that you can inspect and control from one window.
 - [Tauri v2 system prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 - An initialized LV24 Brain instance (`brain init`, then `brain config use <path>`)
   or an explicit engine path.
-- LV24 Brain engine **>= 0.28.0** (the Ideas and reminders API); packaged builds
+- LV24 Brain engine **>= 0.29.0** (memos, idea snooze/review/proposals); packaged builds
   bundle the checksum-pinned sidecar.
 
 ## Quick start
@@ -103,6 +103,7 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Shell deep dive (historical detail) | [docs/architecture-deep-dive.md](docs/architecture-deep-dive.md) |
 | Security model | [docs/security.md](docs/security.md) |
 | Packaging and release | [docs/release.md](docs/release.md) |
+| 1.9.0 release notes | [docs/release-1.9.0.md](docs/release-1.9.0.md) |
 | 1.8.0 release notes | [docs/release-1.8.0.md](docs/release-1.8.0.md) |
 | Windows crash dumps | [docs/operations.md](docs/operations.md) |
 | Design refresh and screenshots | [docs/design-refresh.md](docs/design-refresh.md) |
@@ -120,9 +121,9 @@ outside the `/v1/` allowlist; regenerate the typed client with
 `npm run api:generate` after any `localapi-v1` change and keep `npm run api:check`
 green; keep FSD imports pointing down; no inline `style` attributes (styles live
 in `global.css` and slice style files); do not bundle an engine older than the
-pin floor in `scripts/engine-checksums.json`; 1.8.0 requires engine >= 0.28.0.
+pin floor in `scripts/engine-checksums.json`; 1.9.0 requires engine >= 0.29.0.
 
-## Known limitations (1.8.0)
+## Known limitations (1.9.0)
 
 - Local `cargo`/Vite runs resolve the engine from the environment; only packaged
   builds include the sidecar.
