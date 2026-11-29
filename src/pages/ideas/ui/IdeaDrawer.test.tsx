@@ -116,6 +116,15 @@ describe("IdeaDrawer", () => {
     expect(html).toMatch(/data-testid="idea-drawer-snooze-apply-btn"[^>]*>Apply</);
   });
 
+  it("uses the shared snooze menu, opening above the footer with the drawer test ids", () => {
+    const html = renderDrawer(1);
+    for (const id of ["1h", "tomorrow", "next-week"]) {
+      expect(html).toContain(`data-testid="idea-drawer-snooze-${id}"`);
+    }
+    expect(html).toMatch(/class="idea-snooze-menu"[^>]*data-testid="idea-drawer-snooze-menu"/);
+    expect(html).not.toContain("idea-snooze-menu is-below");
+  });
+
   it("hides snooze on done and dropped ideas", () => {
     expect(renderDrawer(6)).not.toContain("idea-drawer-snooze");
     expect(renderDrawer(7)).not.toContain("idea-drawer-snooze");

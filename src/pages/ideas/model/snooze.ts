@@ -32,8 +32,7 @@ export interface IdeaSnoozeChoice {
   /** The phrase sent as `until`, in the engine's `ParseIdeaUntil` grammar. */
   until: string;
   labelKey: MessageKey;
-  testId: string;
-  /** Stable suffix for other surfaces' test ids (`1h`, `tomorrow`, …). */
+  /** Test id suffix after the surface prefix (`idea-drawer-snooze-1h`, …). */
   slug: string;
 }
 
@@ -41,19 +40,16 @@ export interface IdeaSnoozeChoice {
 const HOUR: IdeaSnoozeChoice = {
   until: IDEA_SNOOZE_UNTIL.hour,
   labelKey: "ideas.snooze.hour",
-  testId: "idea-drawer-snooze-1h",
   slug: "1h",
 };
 const TOMORROW: IdeaSnoozeChoice = {
   until: IDEA_SNOOZE_UNTIL.tomorrow,
   labelKey: "ideas.snooze.tomorrow",
-  testId: "idea-drawer-snooze-tomorrow",
   slug: "tomorrow",
 };
 const NEXT_WEEK: IdeaSnoozeChoice = {
   until: IDEA_SNOOZE_UNTIL.nextWeek,
   labelKey: "ideas.snooze.nextWeek",
-  testId: "idea-drawer-snooze-next-week",
   slug: "next-week",
 };
 

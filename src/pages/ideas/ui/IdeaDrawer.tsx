@@ -3,7 +3,6 @@ import {
   useId,
   useRef,
   useState,
-  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
@@ -50,6 +49,7 @@ import {
 } from "../model/drawer";
 import { ideaSourceText } from "../model/format";
 import { snoozeChoices, type IdeaSnoozeResult } from "../model/snooze";
+import { IdeaSnoozeMenu } from "./IdeaSnoozeMenu";
 import { IDEA_PRIORITY_LABEL_KEYS, IDEA_STATUS_LABEL_KEYS } from "./labels";
 
 export interface IdeaProjectOption {
@@ -109,19 +109,15 @@ export function IdeaDrawer({
   const { t, locale } = useI18n();
   const { notify } = useFeedback();
   const headingId = useId();
-  const snoozeMenuId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
-  const snoozeRef = useRef<HTMLDivElement>(null);
   const savesInFlight = useRef(0);
   const baselineRef = useRef<Idea>(idea);
   const [draft, setDraft] = useState<IdeaDraft>(() => toIdeaDraft(idea));
   const [pendingDraft, setPendingDraft] = useState<IdeaDraft | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [savedOnce, setSavedOnce] = useState(false);
-  const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [snoozeBusy, setSnoozeBusy] = useState(false);
-  const [snoozeText, setSnoozeText] = useState("");
   const [snoozeConflict, setSnoozeConflict] = useState(false);
   /** Own outcomes; `error` is page-wide and may come from another action. */
   const [fieldSaveFailed, setFieldSaveFailed] = useState(false);
@@ -157,20 +153,6 @@ export function IdeaDrawer({
     document.body.classList.add("has-idea-drawer");
     return () => document.body.classList.remove("has-idea-drawer");
   }, []);
-
-  // The snooze menu closes on a pointer press outside it.
-  useEffect(() => {
-    if (!snoozeOpen) {
-      return;
-    }
-    const onPointerDown = (event: PointerEvent): void => {
-      if (!snoozeRef.current?.contains(event.target as Node | null)) {
-        setSnoozeOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [snoozeOpen]);
 
   const update = (patch: Partial<IdeaDraft>): void => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -254,15 +236,11 @@ export function IdeaDrawer({
       onEscape(field)(event);
     };
 
-  const closeSnoozeMenu = (): void => {
-    setSnoozeOpen(false);
-    snoozeRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
-  };
-
-  const snooze = async (until: string): Promise<void> => {
+  /** Resolves `true` on success, which closes the snooze menu. */
+  const snooze = async (until: string): Promise<boolean> => {
     const phrase = until.trim();
     if (!onSnooze || !phrase || snoozeBusy) {
-      return;
+      return false;
     }
     setSnoozeBusy(true);
     setSnoozeConflict(false);
@@ -277,20 +255,14 @@ export function IdeaDrawer({
       setPendingDraft((current) =>
         current ? applySnoozedDue(current, snoozed) : current,
       );
-      setSnoozeText("");
-      closeSnoozeMenu();
       notify(t("ideas.snooze.done", { title: idea.title }), "success");
-      return;
+      return true;
     }
     // A conflict refetched the idea: say so quietly. A failure keeps its own
     // text; the reason arrives through `error`.
     setSnoozeConflict(result.status === "conflict");
     setSnoozeFailed(result.status === "error");
-  };
-
-  const onSnoozeSubmit = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-    void snooze(snoozeText);
+    return false;
   };
 
   const onDrawerKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
@@ -300,10 +272,6 @@ export function IdeaDrawer({
       event.stopPropagation();
       if (discardOpen) {
         setDiscardOpen(false);
-        return;
-      }
-      if (snoozeOpen) {
-        closeSnoozeMenu();
         return;
       }
       requestClose();
@@ -601,62 +569,15 @@ export function IdeaDrawer({
             {t(status.key, status.params)}
           </span>
           {showSnooze ? (
-            <div className="idea-snooze" ref={snoozeRef}>
-              <Button
-                aria-expanded={snoozeOpen}
-                aria-controls={snoozeMenuId}
-                disabled={saving}
-                loading={snoozeBusy}
-                data-testid="idea-drawer-snooze-btn"
-                onClick={() => setSnoozeOpen((open) => !open)}
-              >
-                {t("ideas.snooze")}
-              </Button>
-              <div
-                id={snoozeMenuId}
-                className="idea-snooze-menu"
-                role="group"
-                aria-label={t("ideas.snooze.menu")}
-                data-testid="idea-drawer-snooze-menu"
-                hidden={!snoozeOpen}
-              >
-                {choices.map((choice) => (
-                  <button
-                    key={choice.until}
-                    type="button"
-                    className="idea-snooze-option"
-                    data-until={choice.until}
-                    data-testid={choice.testId}
-                    disabled={snoozeBusy}
-                    onClick={() => void snooze(choice.until)}
-                  >
-                    {t(choice.labelKey)}
-                  </button>
-                ))}
-                <form className="idea-snooze-custom" onSubmit={onSnoozeSubmit}>
-                  <label htmlFor={`${snoozeMenuId}-custom`} className="small muted">
-                    {t("ideas.snooze.custom")}
-                  </label>
-                  <div className="idea-snooze-custom-row">
-                    <Input
-                      id={`${snoozeMenuId}-custom`}
-                      value={snoozeText}
-                      placeholder={t("ideas.snooze.customPlaceholder")}
-                      data-testid="idea-drawer-snooze-custom-input"
-                      onChange={(event) => setSnoozeText(event.target.value)}
-                    />
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      disabled={!snoozeText.trim() || snoozeBusy}
-                      data-testid="idea-drawer-snooze-apply-btn"
-                    >
-                      {t("ideas.snooze.apply")}
-                    </Button>
-                  </div>
-                </form>
-              </div>
-            </div>
+            <IdeaSnoozeMenu
+              choices={choices}
+              testIdPrefix="idea-drawer-snooze"
+              busy={snoozeBusy}
+              disabled={saving}
+              placement="above"
+              closeOnPick={false}
+              onPick={snooze}
+            />
           ) : null}
           <Button
             variant="danger"

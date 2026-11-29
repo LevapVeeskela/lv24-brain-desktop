@@ -17,7 +17,15 @@ export interface IdeaSnoozeMenuProps {
   variant?: "secondary" | "ghost";
   /** Edge the menu is pinned to; `start` for triggers near the start edge. */
   align?: "start" | "end";
-  onPick: (until: string) => void;
+  /** List surfaces open `below`, inside the scroll area; the drawer footer opens `above`. */
+  placement?: "above" | "below";
+  /**
+   * `true` (lists): close and clear right away. `false` (drawer): keep the
+   * menu and the typed text until `onPick` resolves `true`, so a failed
+   * snooze can be retried from the same menu.
+   */
+  closeOnPick?: boolean;
+  onPick: (until: string) => void | Promise<boolean>;
 }
 
 /**
@@ -33,6 +41,8 @@ export function IdeaSnoozeMenu({
   ariaLabel,
   variant = "secondary",
   align = "end",
+  placement = "below",
+  closeOnPick = true,
   onPick,
 }: IdeaSnoozeMenuProps) {
   const { t } = useI18n();
@@ -63,20 +73,31 @@ export function IdeaSnoozeMenu({
     rootRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
   };
 
-  const pick = (until: string): void => {
+  const pick = async (until: string): Promise<void> => {
     const phrase = until.trim();
-    if (!phrase) {
+    if (!phrase || busy) {
       return;
     }
-    setText("");
-    close();
-    onPick(phrase);
+    if (closeOnPick) {
+      setText("");
+      close();
+      void onPick(phrase);
+      return;
+    }
+    if ((await onPick(phrase)) === true) {
+      setText("");
+      close();
+    }
   };
 
   const onSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    pick(text);
+    void pick(text);
   };
+
+  const menuClasses = ["idea-snooze-menu"];
+  if (placement === "below") menuClasses.push("is-below");
+  if (align === "start") menuClasses.push("is-start");
 
   return (
     <div
@@ -104,7 +125,7 @@ export function IdeaSnoozeMenu({
       </Button>
       <div
         id={menuId}
-        className={`idea-snooze-menu is-below${align === "start" ? " is-start" : ""}`}
+        className={menuClasses.join(" ")}
         role="group"
         aria-label={t("ideas.snooze.menu")}
         data-testid={`${testIdPrefix}-menu`}
@@ -118,7 +139,7 @@ export function IdeaSnoozeMenu({
             data-until={choice.until}
             data-testid={`${testIdPrefix}-${choice.slug}`}
             disabled={busy}
-            onClick={() => pick(choice.until)}
+            onClick={() => void pick(choice.until)}
           >
             {t(choice.labelKey)}
           </button>
