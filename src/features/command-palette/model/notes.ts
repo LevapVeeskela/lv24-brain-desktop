@@ -30,9 +30,10 @@ function routeProjectId(pathname: string): string | null {
 }
 
 /**
- * "Open notes" takes the context of the current page: the open idea, else the
- * project of the route or the selection, else none. "Notes for this idea" is
- * offered only while an idea drawer is open on the Ideas page.
+ * One notes command. While an idea drawer is open on the Ideas page it is the
+ * specific "Notes for this idea"; otherwise "Open notes" takes the project of
+ * the route or the selection, else no context. Two commands with the same
+ * context would only duplicate each other.
  */
 export function notesCommands({
   t,
@@ -42,24 +43,25 @@ export function notesCommands({
 }: NotesCommandInput): PaletteNotesCommand[] {
   const onIdeas = pathname === "/ideas" || pathname.startsWith("/ideas/");
   const idea = onIdeas ? ideaNotesContext(ideaDrawerId) : undefined;
+  if (idea) {
+    return [
+      {
+        id: "notes-idea",
+        label: t("palette.notesForIdea"),
+        keywords: NOTE_KEYWORDS,
+        notes: { context: idea },
+      },
+    ];
+  }
   const project =
     projectNotesContext(routeProjectId(pathname)) ??
     projectNotesContext(selectedProjectId);
-  const commands: PaletteNotesCommand[] = [
+  return [
     {
       id: "notes-open",
       label: t("palette.openNotes"),
       keywords: NOTE_KEYWORDS,
-      notes: { context: idea ?? project },
+      notes: { context: project },
     },
   ];
-  if (idea) {
-    commands.push({
-      id: "notes-idea",
-      label: t("palette.notesForIdea"),
-      keywords: NOTE_KEYWORDS,
-      notes: { context: idea },
-    });
-  }
-  return commands;
 }

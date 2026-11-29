@@ -18,9 +18,8 @@ describe("notesCommands", () => {
     expect(contexts({})).toEqual([["notes-open", undefined]]);
   });
 
-  it("uses the open idea on the Ideas page and adds the idea command", () => {
+  it("offers only the specific idea command while an idea is open", () => {
     expect(contexts({ pathname: "/ideas", ideaDrawerId: "idea-1" })).toEqual([
-      ["notes-open", "idea:idea-1"],
       ["notes-idea", "idea:idea-1"],
     ]);
   });
@@ -47,10 +46,7 @@ describe("notesCommands", () => {
   it("prefers the idea over the project and skips an invalid idea id", () => {
     expect(
       contexts({ pathname: "/ideas", ideaDrawerId: "idea-1", selectedProjectId: "p" }),
-    ).toEqual([
-      ["notes-open", "idea:idea-1"],
-      ["notes-idea", "idea:idea-1"],
-    ]);
+    ).toEqual([["notes-idea", "idea:idea-1"]]);
     expect(
       contexts({ pathname: "/ideas", ideaDrawerId: "bad id", selectedProjectId: "p" }),
     ).toEqual([["notes-open", "project:p"]]);
