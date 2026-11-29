@@ -68,6 +68,7 @@ export const RemindersBanner = observer(function RemindersBanner({
           key={fallback.key}
           fallback={fallback}
           busy={store.busyKey === fallback.key}
+          locked={store.busyKey !== null && store.busyKey !== fallback.key}
           onSnooze={(until) => void store.snoozeFallback(fallback, until)}
           onDone={() => store.confirmDoneFallback(fallback)}
           onOpen={() => store.focus(fallback.ideaId)}

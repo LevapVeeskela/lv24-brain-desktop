@@ -11,6 +11,11 @@ export interface ReminderFallbackNoticeProps {
   fallback: FallbackReminder;
   /** A snooze of this banner is in flight. */
   busy: boolean;
+  /**
+   * Another banner's snooze is in flight: this banner's actions are disabled
+   * until it ends (the store runs one banner action at a time).
+   */
+  locked?: boolean;
   onSnooze: (until: FallbackSnoozeUntil) => void;
   /** Opens the idea with a confirm prompt; it never completes by itself. */
   onDone: () => void;
@@ -25,6 +30,7 @@ export interface ReminderFallbackNoticeProps {
 export function ReminderFallbackNotice({
   fallback,
   busy,
+  locked = false,
   onSnooze,
   onDone,
   onOpen,
@@ -32,6 +38,7 @@ export function ReminderFallbackNotice({
 }: ReminderFallbackNoticeProps) {
   const { t } = useI18n();
   const hasIdea = fallback.ideaId !== null;
+  const disabled = busy || locked;
 
   return (
     <Notice
@@ -43,7 +50,7 @@ export function ReminderFallbackNotice({
             <Button
               key={choice.until}
               variant="link"
-              disabled={busy}
+              disabled={disabled}
               data-testid={choice.testId}
               onClick={() => onSnooze(choice.until)}
             >
@@ -53,7 +60,7 @@ export function ReminderFallbackNotice({
           {hasIdea ? (
             <Button
               variant="link"
-              disabled={busy}
+              disabled={disabled}
               data-testid="reminders-fallback-done"
               onClick={onDone}
             >

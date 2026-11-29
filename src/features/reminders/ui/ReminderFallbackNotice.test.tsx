@@ -104,6 +104,28 @@ describe("ReminderFallbackNotice", () => {
     expect(props.onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it("disables its actions while another banner's snooze is in flight", () => {
+    const props: ReminderFallbackNoticeProps = {
+      fallback: timed,
+      busy: false,
+      locked: true,
+      onSnooze: vi.fn(),
+      onDone: vi.fn(),
+      onOpen: vi.fn(),
+      onDismiss: vi.fn(),
+    };
+    const tree = ReminderFallbackNotice(props);
+    for (const id of [
+      "reminders-fallback-snooze-1h",
+      "reminders-fallback-snooze-tomorrow",
+      "reminders-fallback-done",
+    ]) {
+      expect(findByTestId(tree, id)?.props.disabled, id).toBe(true);
+    }
+    // Open and Dismiss never write, so they stay available.
+    expect(findByTestId(tree, "reminders-fallback-open")?.props.disabled).toBeUndefined();
+  });
+
   it("has no hour step for an all-day idea", () => {
     const { tree } = render({ ...timed, allDay: true });
 
