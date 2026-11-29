@@ -3581,6 +3581,30 @@ body.has-idea-drawer .feedback-channel {
   }
 }
 
+/* Narrow windows with a pointer: no reserved 4th column. The notes action
+   overlays the row end on hover, focus or the keyboard cursor, so nothing
+   shifts; while hidden it ignores the pointer but stays in the Tab order. */
+@media (max-width: 780px) and (hover: hover) {
+  .idea-row:not(.idea-review-row) {
+    position: relative;
+    grid-template-columns: var(--control-check) minmax(0, 1fr) auto;
+  }
+
+  .idea-row:not(.idea-review-row) .idea-notes-btn {
+    position: absolute;
+    inset-inline-end: var(--space-2);
+    top: calc(50% - var(--control-min) / 2);
+    background: var(--surface-hover);
+    pointer-events: none;
+  }
+
+  .idea-row:hover .idea-notes-btn,
+  .idea-row:focus-within .idea-notes-btn,
+  .idea-row.is-cursor .idea-notes-btn {
+    pointer-events: auto;
+  }
+}
+
 .idea-drawer-actions {
   display: flex;
   flex: none;
