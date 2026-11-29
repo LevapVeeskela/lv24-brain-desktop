@@ -813,6 +813,7 @@ export const ru: Messages = {
   "ideas.snoozeFailed": "Не удалось отложить: {error}",
   "ideas.actionFailed": "Действие не выполнено: {error}",
   "ideas.calendar.moved": "Перенесено на {date}",
+  "ideas.calendar.moveFailed": "Не удалось перенести идею",
   "ideas.snooze": "Отложить",
   "ideas.snooze.menu": "Варианты переноса",
   "ideas.snooze.hour": "На 1 час",

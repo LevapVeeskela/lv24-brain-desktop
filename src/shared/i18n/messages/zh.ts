@@ -813,6 +813,7 @@ export const zh: Messages = {
   "ideas.snoozeFailed": "无法推迟：{error}",
   "ideas.actionFailed": "操作失败：{error}",
   "ideas.calendar.moved": "已移至 {date}",
+  "ideas.calendar.moveFailed": "无法移动该想法",
   "ideas.snooze": "推迟",
   "ideas.snooze.menu": "推迟选项",
   "ideas.snooze.hour": "1 小时后",

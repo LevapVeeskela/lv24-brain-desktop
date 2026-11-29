@@ -19,6 +19,7 @@ import {
   calendarAgenda,
   calendarDragReducer,
   calendarFocusKey,
+  clearPendingMove,
   calendarMonth,
   CALENDAR_CHIP_LIMIT,
   formatCalendarDate,
@@ -30,6 +31,7 @@ import {
   reschedulePatch,
   rescheduleKeyTarget,
   rescheduleModifierKey,
+  runCalendarMove,
   shiftCalendarMonth,
   weekdayLabels,
   type CalendarAgendaKey,
@@ -64,7 +66,8 @@ export interface IdeasCalendarProps {
   exportSource: IdeaExportSource;
   onCreateForDay: (dateKey: string) => void;
   onOpenIdea: (ideaId: string) => void;
-  onReschedule: (ideaId: string, patch: IdeaUpdateInput) => void;
+  /** Resolves `false` when the save failed (the chip stays and a failure is announced). */
+  onReschedule: (ideaId: string, patch: IdeaUpdateInput) => void | Promise<boolean>;
 }
 
 /**
@@ -193,17 +196,36 @@ export function IdeasCalendar({
     focusCell(next);
   };
 
-  const moveIdea = (idea: Idea, dayKey: string): void => {
+  /**
+   * Saves the move. "Moved to …" is announced only once the save landed; a
+   * failure is announced instead, and a keyboard move's pending chip focus is
+   * dropped when nothing will land (no patch, or the save failed).
+   */
+  const moveIdea = (idea: Idea, dayKey: string, focusChip = false): void => {
+    const move: CalendarMove = { ideaId: idea.id, dayKey };
     const patch = reschedulePatch(idea, dayKey);
     if (patch) {
-      setRecentMove({ ideaId: idea.id, dayKey });
-      setAnnouncement(
-        t("ideas.calendar.moved", {
-          date: formatCalendarDate(dayKey, locale),
-        }),
-      );
-      onReschedule(idea.id, patch);
+      setRecentMove(move);
+      if (focusChip) {
+        setPendingFocus(move);
+      }
     }
+    void runCalendarMove(patch, (next) => onReschedule(idea.id, next)).then(
+      (outcome) => {
+        if (outcome === "moved") {
+          setAnnouncement(
+            t("ideas.calendar.moved", {
+              date: formatCalendarDate(dayKey, locale),
+            }),
+          );
+          return;
+        }
+        setPendingFocus((pending) => clearPendingMove(pending, move));
+        if (outcome === "failed") {
+          setAnnouncement(t("ideas.calendar.moveFailed"));
+        }
+      },
+    );
   };
 
   /** Alt+arrows on a focused chip: the keyboard twin of drag-to-reschedule. */
@@ -222,12 +244,11 @@ export function IdeasCalendar({
     }
     event.preventDefault();
     event.stopPropagation();
-    moveIdea(entry.idea, target);
+    moveIdea(entry.idea, target, true);
     if (target < gridFirstKey || target > gridLastKey) {
       setMonth(calendarMonth(targetDay));
     }
     setFocusKey(target);
-    setPendingFocus({ ideaId: entry.idea.id, dayKey: target });
   };
 
   const chipLabel = (entry: CalendarEntry): string => {

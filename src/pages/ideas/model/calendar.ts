@@ -372,6 +372,38 @@ export interface CalendarMove {
   dayKey: string;
 }
 
+/** How a drag or Alt+arrow move ended. */
+export type CalendarMoveOutcome = "skipped" | "moved" | "failed";
+
+/**
+ * Saves a reschedule patch. `skipped` (no patch: an undated idea or a no-op
+ * move) sends nothing. A save that resolves `false` failed; a save without a
+ * result (`void`) counts as landed.
+ */
+export async function runCalendarMove(
+  patch: IdeaUpdateInput | null,
+  save: (patch: IdeaUpdateInput) => void | Promise<boolean>,
+): Promise<CalendarMoveOutcome> {
+  if (!patch) {
+    return "skipped";
+  }
+  try {
+    return (await save(patch)) === false ? "failed" : "moved";
+  } catch {
+    return "failed";
+  }
+}
+
+/** Clears the pending chip focus only when it still belongs to `move`. */
+export function clearPendingMove(
+  pending: CalendarMove | null,
+  move: CalendarMove,
+): CalendarMove | null {
+  return pending && pending.ideaId === move.ideaId && pending.dayKey === move.dayKey
+    ? null
+    : pending;
+}
+
 /**
  * True once the moved idea is on its target day. A keyboard move waits for
  * the save to land, because the chip remounts in the new cell only then; the

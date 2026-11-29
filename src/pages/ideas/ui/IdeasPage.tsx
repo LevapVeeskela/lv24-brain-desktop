@@ -589,9 +589,7 @@ export const IdeasPage = observer(function IdeasPage({
               quickRef.current?.focus();
             }}
             onOpenIdea={(ideaId) => ideas.openDrawer(ideaId)}
-            onReschedule={(ideaId, patch) => {
-              void ideas.save(ideaId, patch);
-            }}
+            onReschedule={(ideaId, patch) => ideas.save(ideaId, patch)}
           />
         ) : emptyScoped ? (
           showSearchEmpty ? (

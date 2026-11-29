@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ideaFixture } from "@/test/fixtures";
 import {
   addLocalDays,
@@ -7,6 +7,7 @@ import {
   calendarDragReducer,
   calendarFocusKey,
   calendarMonth,
+  clearPendingMove,
   formatCalendarDate,
   groupCalendarWeeks,
   IDLE_CALENDAR_DRAG,
@@ -17,6 +18,7 @@ import {
   movedChipLanded,
   rescheduleKeyTarget,
   rescheduleModifierKey,
+  runCalendarMove,
   shiftCalendarMonth,
   weekdayLabels,
 } from "./calendar";
@@ -523,5 +525,34 @@ describe("calendar keyboard reschedule focus", () => {
     expect(rescheduleModifierKey("Win32")).toBe("Alt");
     expect(rescheduleModifierKey("Linux x86_64")).toBe("Alt");
     expect(rescheduleModifierKey(undefined)).toBe("Alt");
+  });
+});
+
+describe("calendar keyboard move outcome", () => {
+  const move = { ideaId: "idea-a", dayKey: "2026-11-30" };
+
+  it("skips without a patch and sends nothing", async () => {
+    const save = vi.fn(async () => true);
+    expect(await runCalendarMove(null, save)).toBe("skipped");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("is moved only once the save lands, failed when it resolves false or throws", async () => {
+    const patch = { dueDate: "2026-11-30" };
+    expect(await runCalendarMove(patch, async () => true)).toBe("moved");
+    expect(await runCalendarMove(patch, () => undefined)).toBe("moved");
+    expect(await runCalendarMove(patch, async () => false)).toBe("failed");
+    expect(
+      await runCalendarMove(patch, async () => {
+        throw new Error("offline");
+      }),
+    ).toBe("failed");
+  });
+
+  it("clears the pending focus only for the same move", () => {
+    expect(clearPendingMove(move, { ...move })).toBeNull();
+    const newer = { ideaId: "idea-a", dayKey: "2026-12-01" };
+    expect(clearPendingMove(newer, move)).toBe(newer);
+    expect(clearPendingMove(null, move)).toBeNull();
   });
 });

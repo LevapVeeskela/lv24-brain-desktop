@@ -811,6 +811,7 @@ export const en = {
   "ideas.snoozeFailed": "Couldn't snooze: {error}",
   "ideas.actionFailed": "Action failed: {error}",
   "ideas.calendar.moved": "Moved to {date}",
+  "ideas.calendar.moveFailed": "Couldn't move the idea",
   "ideas.snooze": "Snooze",
   "ideas.snooze.menu": "Snooze options",
   "ideas.snooze.hour": "In 1 hour",
