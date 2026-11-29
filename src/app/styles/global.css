@@ -2218,6 +2218,30 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   padding: var(--space-5) var(--space-6);
 }
 
+/* Narrow windows and 200 % zoom: the top bar stays one row (the subtitle
+   and the machine chip are dropped; Settings shows the machine), so the
+   first idea row stays above the fold in every locale. */
+@media (max-width: 560px) {
+  .topbar.app-header {
+    flex-wrap: nowrap;
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .app-header-title span,
+  .app-header .machine-chip {
+    display: none;
+  }
+
+  .app-header .app-header-actions {
+    flex-wrap: nowrap;
+  }
+
+  .content {
+    padding: var(--space-3);
+  }
+}
+
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: 1fr;
