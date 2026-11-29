@@ -7,7 +7,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
-import type { Idea, IdeaUpdateInput } from "@/entities/ideas/model/types";
+import type { Idea, IdeaUpdateInput } from "@/entities/ideas";
 import {
   ExportIcsButton,
   type IdeaExportSource,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { IdeaCreateInput } from "@/entities/ideas/model/types";
+import type { IdeaCreateInput } from "@/entities/ideas";
 import { createFakeIdeasSource } from "@/pages/ideas/api/fakeIdeas";
 import { IdeasStore } from "@/pages/ideas/model/IdeasStore";
 import {

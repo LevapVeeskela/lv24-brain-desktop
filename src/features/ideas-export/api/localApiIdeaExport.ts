@@ -1,7 +1,4 @@
-import {
-  ideasApi,
-  type IdeaIcalRequest,
-} from "@/entities/ideas/api/ideasApi";
+import { ideasApi, type IdeaIcalRequest } from "@/entities/ideas";
 import type { IdeaExportSource } from "../model/types";
 
 /**

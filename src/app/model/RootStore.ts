@@ -3,7 +3,7 @@ import { ConnectionApi } from "@/entities/connection/api/connectionApi";
 import { ConnectionsStore } from "@/entities/connection/model/ConnectionsStore";
 import { EngineStore } from "@/entities/engine/model/EngineStore";
 import { GitSyncStore } from "@/entities/git-sync/model/GitSyncStore";
-import { ideasApi } from "@/entities/ideas/api/ideasApi";
+import { ideasApi } from "@/entities/ideas";
 import { memoryApi } from "@/entities/memory/api/memoryApi";
 import { MemoryStore } from "@/entities/memory/model/MemoryStore";
 import { QuarantineStore } from "@/entities/memory/model/QuarantineStore";

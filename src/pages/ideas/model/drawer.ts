@@ -1,4 +1,4 @@
-import type { Idea } from "@/entities/ideas/model/types";
+import type { Idea } from "@/entities/ideas";
 import type { MessageKey, MessageParams } from "@/shared/i18n";
 import { draftsEqual, toIdeaDraft, type IdeaDraft } from "./draft";
 

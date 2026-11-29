@@ -1,4 +1,4 @@
-import { isOpenIdeaStatus, type Idea } from "@/entities/ideas/model/types";
+import { isOpenIdeaStatus, type Idea } from "@/entities/ideas";
 
 const encoder = new TextEncoder();
 const CRLF = "\r\n";

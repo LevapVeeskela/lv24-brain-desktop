@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type {
-  IdeaCreateInput,
-  IdeasSource,
-  IdeaUpdateInput,
-} from "@/entities/ideas/model/types";
+import type { IdeaCreateInput, IdeasSource, IdeaUpdateInput } from "@/entities/ideas";
 import { LocalApiError } from "@/shared/api/client";
 import { ideaFixture } from "@/test/fixtures";
 import { createFakeIdeasSource } from "../api/fakeIdeas";

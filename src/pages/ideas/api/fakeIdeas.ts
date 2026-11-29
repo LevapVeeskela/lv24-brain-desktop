@@ -8,7 +8,7 @@ import {
   type IdeaProblem,
   type IdeasSource,
   type IdeaUpdateInput,
-} from "@/entities/ideas/model/types";
+} from "@/entities/ideas";
 import { localDateKey } from "../model/format";
 
 export interface FakeIdeasOptions {

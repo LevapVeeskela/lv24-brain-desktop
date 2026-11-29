@@ -1,9 +1,4 @@
-import { dueState } from "@/entities/ideas";
-import {
-  isOpenIdeaStatus,
-  type Idea,
-  type IdeaUpdateInput,
-} from "@/entities/ideas/model/types";
+import { dueState, isOpenIdeaStatus, type Idea, type IdeaUpdateInput } from "@/entities/ideas";
 import {
   dayDifference,
   ideaDueDay,

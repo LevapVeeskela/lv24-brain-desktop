@@ -1,9 +1,10 @@
-import type { Idea } from "@/entities/ideas/model/types";
 import {
   isClosedIdeaStatus,
   isOpenIdeaStatus,
-} from "@/entities/ideas/model/types";
-import { dueState, type IdeaDueState } from "@/entities/ideas";
+  dueState,
+  type Idea,
+  type IdeaDueState,
+} from "@/entities/ideas";
 import { dayDifference, ideaDueDay, isTimedIdea } from "./format";
 
 export type IdeaGroupKey = "overdue" | "today" | "week" | "later" | "done";

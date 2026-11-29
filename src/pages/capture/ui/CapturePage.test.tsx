@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { ideaCreateBody } from "@/entities/ideas/api/ideasApi";
-import type { IdeaCreateInput } from "@/entities/ideas";
+import { ideaCreateBody, type IdeaCreateInput } from "@/entities/ideas";
 import createClient from "openapi-fetch";
 import type { paths } from "@/shared/api/generated/schema";
 import { createTauriFetch } from "@/shared/api/transport";

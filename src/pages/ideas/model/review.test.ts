@@ -5,7 +5,7 @@ import type {
   IdeaReviewRequest,
   IdeasSource,
   IdeaUpdateInput,
-} from "@/entities/ideas/model/types";
+} from "@/entities/ideas";
 import { translate, type MessageKey, type MessageParams } from "@/shared/i18n";
 import { LocalApiError } from "@/shared/api/client";
 import { ideaFixture } from "@/test/fixtures";

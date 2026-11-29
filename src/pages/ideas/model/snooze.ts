@@ -1,5 +1,4 @@
-import { IDEA_SNOOZE_UNTIL } from "@/entities/ideas/model/reminders";
-import { isClosedIdeaStatus, type Idea } from "@/entities/ideas/model/types";
+import { IDEA_SNOOZE_UNTIL, isClosedIdeaStatus, type Idea } from "@/entities/ideas";
 import type { MessageKey } from "@/shared/i18n";
 
 /**

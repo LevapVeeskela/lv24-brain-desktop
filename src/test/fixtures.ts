@@ -15,7 +15,7 @@ import type {
   SearchPage,
 } from "@/entities/memory/model/types";
 import type { Project, AdoptReport, ProjectState } from "@/entities/project/model/types";
-import type { Idea } from "@/entities/ideas/model/types";
+import type { Idea } from "@/entities/ideas";
 
 export const timestamp = "2026-11-16T05:30:00Z";
 

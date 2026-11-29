@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Idea, IdeaReview } from "@/entities/ideas/model/types";
+import type { Idea, IdeaReview } from "@/entities/ideas";
 import { ideaFixture } from "@/test/fixtures";
 import { renderPage } from "@/test/render";
 import { IdeasReviewStore, keepDropDialog, type ReviewWriter } from "../model/review";

@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { makeAutoObservable, runInAction } from "mobx";
-import { ideasApi } from "@/entities/ideas/api/ideasApi";
+import { ideasApi } from "@/entities/ideas";
 import { errorMessage } from "@/shared/lib/errors";
 import { remindersApi } from "../api/remindersApi";
 import {

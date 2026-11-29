@@ -5,7 +5,7 @@ import {
   type IdeaPriority,
   type IdeaStatus,
   type IdeaUpdateInput,
-} from "@/entities/ideas/model/types";
+} from "@/entities/ideas";
 import { dueInputs, localDateTimeToIso } from "./format";
 
 /** Uncommitted drawer values; every field is a string input value. */

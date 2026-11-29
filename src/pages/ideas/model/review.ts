@@ -1,10 +1,5 @@
 import { makeAutoObservable, runInAction } from "mobx";
-import type {
-  Idea,
-  IdeaReview,
-  IdeaReviewRequest,
-  IdeaUpdateInput,
-} from "@/entities/ideas/model/types";
+import type { Idea, IdeaReview, IdeaReviewRequest, IdeaUpdateInput } from "@/entities/ideas";
 import type { MessageKey, MessageParams } from "@/shared/i18n";
 import { errorMessage } from "@/shared/lib/errors";
 import type { IdeaWriteOutcome } from "./IdeasStore";

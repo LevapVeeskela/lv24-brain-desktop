@@ -1,5 +1,4 @@
-import { ideaCreateBody } from "@/entities/ideas/api/ideasApi";
-import type { IdeaCreateInput } from "@/entities/ideas";
+import { ideaCreateBody, type IdeaCreateInput } from "@/entities/ideas";
 import type { Client } from "openapi-fetch";
 import { apiClient, toApiError } from "@/shared/api/client";
 import type { components, paths } from "@/shared/api/generated/schema";

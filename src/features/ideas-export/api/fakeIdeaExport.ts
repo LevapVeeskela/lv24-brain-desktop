@@ -1,4 +1,4 @@
-import type { Idea } from "@/entities/ideas/model/types";
+import type { Idea } from "@/entities/ideas";
 import { buildIdeasIcs } from "../model/ics";
 import type { IdeaExportSource } from "../model/types";
 

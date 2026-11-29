@@ -1,6 +1,6 @@
 import { makeAutoObservable, runInAction } from "mobx";
-import { ideasApi } from "@/entities/ideas/api/ideasApi";
 import {
+  ideasApi,
   IDEA_REMIND_MAX,
   isClosedIdeaStatus,
   type Idea,
@@ -9,7 +9,7 @@ import {
   type IdeaProblem,
   type IdeasSource,
   type IdeaUpdateInput,
-} from "@/entities/ideas/model/types";
+} from "@/entities/ideas";
 import { LocalApiError } from "@/shared/api/client";
 import { errorMessage } from "@/shared/lib/errors";
 import {

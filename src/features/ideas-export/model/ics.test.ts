@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Idea } from "@/entities/ideas/model/types";
+import type { Idea } from "@/entities/ideas";
 import { ideaFixture } from "@/test/fixtures";
 import {
   buildIdeasIcs,

@@ -1,7 +1,7 @@
 import { observer } from "mobx-react-lite";
 import { useEffect, useId, useRef, useState } from "react";
-import { ideasApi } from "@/entities/ideas/api/ideasApi";
 import {
+  ideasApi,
   IDEA_STATUS_LABEL_KEYS,
   formatIdeaDue,
   ideaDueLabel,

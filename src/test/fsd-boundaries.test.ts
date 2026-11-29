@@ -56,3 +56,16 @@ describe("FSD import boundaries (no-restricted-imports)", () => {
     expect([...KNOWN_VIOLATIONS].filter((file) => !files.has(file))).toEqual([]);
   });
 });
+
+/** `@/entities/ideas/...` from outside the slice: the index is its public API. */
+const IDEAS_DEEP_IMPORT = /["']@\/entities\/ideas\//;
+
+describe("entities/ideas public API", () => {
+  it("is imported only through its index outside the slice", () => {
+    const found = filesUnder(SRC)
+      .map((path) => relative(SRC, path).split(sep).join("/"))
+      .filter((file) => !file.startsWith("entities/ideas/"))
+      .filter((file) => IDEAS_DEEP_IMPORT.test(readFileSync(join(SRC, file), "utf8")));
+    expect(found).toEqual([]);
+  });
+});

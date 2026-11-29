@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getIdea } from "@/entities/ideas/api/ideasApi";
+import { getIdea } from "@/entities/ideas";
 import { memoApi } from "@/entities/memo";
 import {
   NotesWindowControls,
