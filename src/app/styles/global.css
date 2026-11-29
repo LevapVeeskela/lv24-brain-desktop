@@ -60,7 +60,7 @@
   --motion-progress: 700ms;
   --z-drawer: 30;
   --z-toast: 40;
-  /* The drawer footer's height; toasts lift by it while a drawer is open. */
+  /* Minimum drawer footer height; the fallback before it is measured. */
   --idea-drawer-footer-min: calc(var(--control-min) + 2 * var(--space-5));
   --layer-feedback: var(--z-toast);
   --layer-skip: 100;
@@ -2742,15 +2742,11 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   background: var(--surface);
 }
 
-/* Toasts stay above the drawer layer but never cover its footer actions. */
+/* Toasts stay above the drawer layer but never cover its footer actions:
+   the drawer publishes its measured footer height (ResizeObserver), so a
+   footer that wraps onto more rows still clears the toast. */
 body.has-idea-drawer .feedback-channel {
-  bottom: calc(var(--idea-drawer-footer-min) + var(--space-3));
-}
-
-@media (max-width: 480px) {
-  body.has-idea-drawer .feedback-channel {
-    bottom: calc(2 * var(--idea-drawer-footer-min) + var(--space-3));
-  }
+  bottom: calc(var(--idea-drawer-footer-height, var(--idea-drawer-footer-min)) + var(--space-3));
 }
 
 .idea-drawer-status {

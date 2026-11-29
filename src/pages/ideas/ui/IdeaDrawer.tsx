@@ -50,6 +50,7 @@ import {
 import { ideaSourceText } from "../model/format";
 import { snoozeChoices, type IdeaSnoozeResult } from "../model/snooze";
 import { IdeaSnoozeMenu } from "./IdeaSnoozeMenu";
+import { useFooterOffset } from "./useFooterOffset";
 import { IDEA_PRIORITY_LABEL_KEYS, IDEA_STATUS_LABEL_KEYS } from "./labels";
 
 export interface IdeaProjectOption {
@@ -111,6 +112,7 @@ export function IdeaDrawer({
   const headingId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
   const savesInFlight = useRef(0);
   const baselineRef = useRef<Idea>(idea);
   const [draft, setDraft] = useState<IdeaDraft>(() => toIdeaDraft(idea));
@@ -148,7 +150,9 @@ export function IdeaDrawer({
     return () => restoreFocusIfConnected(target);
   }, []);
 
-  // Toasts must not cover the footer: the channel lifts while a drawer is open.
+  // Toasts must not cover the footer: the channel lifts by its measured height
+  // while a drawer is open.
+  useFooterOffset(footerRef);
   useEffect(() => {
     document.body.classList.add("has-idea-drawer");
     return () => document.body.classList.remove("has-idea-drawer");
@@ -560,7 +564,7 @@ export function IdeaDrawer({
           </dl>
         </div>
 
-        <div className="idea-drawer-footer" data-testid="idea-drawer-footer">
+        <div className="idea-drawer-footer" ref={footerRef} data-testid="idea-drawer-footer">
           <span
             className={statusClasses.join(" ")}
             role="status"
