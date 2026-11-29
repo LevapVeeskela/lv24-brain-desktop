@@ -10,6 +10,7 @@ mod lifecycle;
 mod notes_window;
 mod reminders;
 mod settings;
+mod toast_setting;
 mod tray;
 mod watchdog;
 mod windows;

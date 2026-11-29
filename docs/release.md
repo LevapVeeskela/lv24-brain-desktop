@@ -117,13 +117,17 @@ reminder state go there and logs to its `logs` child. Release builds ignore the 
     toast for the old due, exactly one an hour later); Tomorrow keeps the time of day; Done...
     opens the drawer with "Mark this idea as done?" (Cancel leaves it open). An all-day idea shows
     Tomorrow and Done... only. A body click opens the idea without a prompt. With titles hidden the
-    toast reads "Idea reminder" with the same buttons. Switch the UI to ru or zh: the next toast's
-    buttons read "Отложить на 1 ч / На завтра / Готово…" or "推迟 1 小时 / 明天 / 完成…". With the engine paused, Snooze fails, logs a
-    warning and opens the idea.
-11. **Known Windows limits (expect, do not file).** A button clicked from the Action Center may not
-    be reported, and blocking notifications in Windows Settings queues no in-app banner, because
-    the plugin always reports Granted. The banner is covered by tests and the design preview
-    (`reminders=fallback`).
+    toast reads "Idea reminder" with the same buttons. Switch the UI to ru or zh: the next
+    toast's buttons read "Отложить на 1 ч / На завтра / Готово…" or "推迟 1 小时 / 明天 / 完成…".
+    With the engine paused, Snooze fails, logs a warning and opens the idea.
+11. **Toasts turned off in Windows (installed build).** Windows Settings, System, Notifications:
+    turn notifications off for LV24 Brain. A timed idea due in 2 minutes shows no toast; instead
+    the main window shows the in-app reminder banner with Snooze 1h, Tomorrow, Done... and Open,
+    and Settings, Reminders shows a delivery warning ("notifications are turned off for this app
+    in Windows Settings"). "Test notification" reports not delivered with the same reason and the
+    app does not freeze. Turn notifications back on: the next reminder is a toast again and the
+    warning clears. A button clicked from the Action Center may still not be reported (expect, do
+    not file).
 12. **Settings file.** `settings.json` holds `captureEnabled`, `captureShortcut`,
     `notesAlwaysOnTop` and `notesGeometry`, and the logs never contain an idea or memo title.
 

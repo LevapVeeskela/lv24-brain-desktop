@@ -41,6 +41,10 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Time", "Win32_Storage_FileSystem"] }
+# Same version as the copy tauri-winrt-notification already pulls in (no new
+# crate): reads ToastNotifier.Setting so a toast turned off in Windows
+# Settings falls back to the in-app banner.
+windows = { version = "=0.62.2", default-features = false, features = ["UI_Notifications"] }
 
 [dev-dependencies]
 tempfile = "3"

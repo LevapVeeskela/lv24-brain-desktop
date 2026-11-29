@@ -25,6 +25,7 @@ use crate::engine::Supervisor;
 use crate::error::{AppError, AppResult};
 use crate::jsonfile::write_json_atomic;
 use crate::settings::{ReminderSettings, SettingsStore};
+use crate::toast_setting::{toast_app_id, ToastSetting};
 use crate::windows::{emit_main, is_main_window, main_window, MAIN_WINDOW};
 
 pub const EVENT_FOCUS: &str = "ideas-focus";
@@ -1188,6 +1189,10 @@ pub fn reminder_toast(fire: &Fire, settings: &ReminderSettings) -> Toast {
 
 pub trait Notifier: Send + Sync + 'static {
     fn permission(&self) -> PermissionState;
+    /// The OS switch for this app's toasts; `Unknown` where it cannot be read.
+    fn toast_setting(&self) -> ToastSetting {
+        ToastSetting::Unknown
+    }
     fn notify(&self, toast: &Toast) -> Result<(), String>;
 }
 
@@ -1198,14 +1203,18 @@ pub enum Delivery {
     InApp(String),
 }
 
-/// Known limitation (Windows desktop): the pinned notification plugin always
-/// reports `Granted` and shows the toast on a background thread that drops a
-/// WinRT `show()` error, so `notify` returns `Ok` even when the OS blocks the
-/// toast. `InApp` is then never chosen there and no fallback banner appears;
-/// detecting a blocked toast (e.g. `ToastNotifier.Setting`) is a follow-up.
+/// Shows the toast, or keeps it in-app when it would not be seen: a denied
+/// permission, a toast the OS switch turned off, or a failed `notify`. On
+/// Windows the pinned plugin always reports `Granted` and drops a WinRT
+/// `show()` error, so the switch (`ToastNotifier.Setting`, read before every
+/// toast by [`crate::toast_setting::query`]) is what detects a blocked toast.
+/// `Unknown` (other platforms, a WinRT error or a timeout) tries the toast.
 fn deliver(notifier: &dyn Notifier, toast: &Toast) -> Delivery {
     if notifier.permission() == PermissionState::Denied {
         return Delivery::InApp("notifications are blocked".to_string());
+    }
+    if let ToastSetting::Disabled(reason) = notifier.toast_setting() {
+        return Delivery::InApp(format!("notifications are {reason}"));
     }
     match notifier.notify(toast) {
         Ok(()) => Delivery::Native,
@@ -1232,6 +1241,17 @@ impl Notifier for TauriNotifier {
             .notification()
             .permission_state()
             .unwrap_or(PermissionState::Prompt)
+    }
+
+    fn toast_setting(&self) -> ToastSetting {
+        let Some(exe_dir) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        else {
+            return ToastSetting::Unknown;
+        };
+        let app_id = toast_app_id(&self.app.config().identifier, &exe_dir);
+        crate::toast_setting::query(&app_id)
     }
 
     fn notify(&self, toast: &Toast) -> Result<(), String> {
@@ -1911,9 +1931,13 @@ pub fn reminders_fallback_dismiss(
     Ok(())
 }
 
+/// Async so Tauri runs it off the main thread: delivery reads the Windows
+/// toast switch (a bounded WinRT query) before showing the test toast.
 #[tauri::command]
-pub fn ideas_test_notification(engine: State<'_, Arc<ReminderEngine>>) -> TestNotificationResult {
-    engine.test_notification()
+pub async fn ideas_test_notification(
+    engine: State<'_, Arc<ReminderEngine>>,
+) -> Result<TestNotificationResult, String> {
+    Ok(engine.test_notification())
 }
 
 // ---------------------------------------------------------------------------
@@ -2527,6 +2551,59 @@ mod tests {
             result: Ok(()),
         };
         assert_eq!(deliver(&granted, &toast()), Delivery::Native);
+    }
+
+    /// A notifier whose OS toast switch is faked; `notify` counts calls.
+    struct SwitchNotifier {
+        setting: ToastSetting,
+        shown: std::sync::atomic::AtomicU32,
+    }
+
+    impl Notifier for SwitchNotifier {
+        fn permission(&self) -> PermissionState {
+            // What the pinned plugin reports on Windows, whatever the OS says.
+            PermissionState::Granted
+        }
+
+        fn toast_setting(&self) -> ToastSetting {
+            self.setting
+        }
+
+        fn notify(&self, _toast: &Toast) -> Result<(), String> {
+            self.shown.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    fn switch(setting: ToastSetting) -> SwitchNotifier {
+        SwitchNotifier {
+            setting,
+            shown: std::sync::atomic::AtomicU32::new(0),
+        }
+    }
+
+    #[test]
+    fn a_toast_switched_off_in_the_os_goes_to_the_in_app_banner() {
+        let off = switch(ToastSetting::Disabled(
+            "turned off for this app in Windows Settings",
+        ));
+        assert_eq!(
+            deliver(&off, &toast()),
+            Delivery::InApp(
+                "notifications are turned off for this app in Windows Settings".to_string()
+            )
+        );
+        assert_eq!(
+            off.shown.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "no toast"
+        );
+
+        for setting in [ToastSetting::Enabled, ToastSetting::Unknown] {
+            let on = switch(setting);
+            assert_eq!(deliver(&on, &toast()), Delivery::Native, "{setting:?}");
+            assert_eq!(on.shown.load(std::sync::atomic::Ordering::SeqCst), 1);
+        }
     }
 
     #[test]

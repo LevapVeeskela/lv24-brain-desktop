@@ -185,16 +185,22 @@ The scheduler runs in Rust (`reminders.rs`) and never depends on a webview.
   `ideas-changed` to `main`. Done never completes anything by itself: it focuses the main window
   and opens the idea with a confirm prompt. A click on the toast body focuses main and opens the
   idea. A failed snooze is logged and falls back to opening the idea.
-- **Fallbacks in Rust memory.** When the OS refuses a toast (permission denied or a send error),
+- **Fallbacks in Rust memory.** When the OS refuses a toast (permission denied, the Windows toast
+  switch off, or a send error),
   the reminder becomes a `FallbackReminder` kept in Rust state (at most 10, newest last, folded by
   watermark key, no title when titles are hidden). Main reads them with `reminders_fallbacks_get`
   on mount, so a webview reload does not lose them, and dismisses them with
   `reminders_fallback_dismiss`. Only `main` has these commands.
-- **Windows limitation.** The pinned notification plugin always reports `Granted` and shows the
-  toast on a background thread that drops a WinRT error, so on Windows desktop the fallback is
-  effectively never chosen and the banner is not shown even when notifications are blocked in
-  Windows Settings. Clicks on a toast that already moved to the Action Center may not be reported
-  either. Detecting a blocked toast (`ToastNotifier.Setting`) is a follow-up.
+- **Blocked toasts on Windows.** The pinned notification plugin always reports `Granted` and
+  drops a WinRT `show()` error, so before every toast `deliver()` reads the OS switch
+  (`ToastNotifier.Setting`, `src-tauri/src/toast_setting.rs`) for the AUMID the plugin uses (the
+  identifier for an installed build, the PowerShell id from `target\debug|release`). A disabled
+  setting (for the app, the user, group policy or the manifest) routes the reminder to the in-app
+  banner and records a delivery warning. The WinRT call runs on a short-lived worker thread and is
+  bounded at 500 ms; an error or a timeout counts as unknown and the toast is tried. The `windows`
+  crate is a direct dependency only for this, pinned to the exact version
+  `tauri-winrt-notification` already brings (`=0.62.2`, feature `UI_Notifications`). Clicks on a
+  toast that already moved to the Action Center may still not be reported.
 
 ### Global shortcut (quick capture)
 
