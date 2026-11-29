@@ -1,3 +1,4 @@
+import { WEEK_DAYS } from "./dueState";
 import type { Idea } from "./types";
 
 /** Whole local days since the epoch; immune to DST hour shifts. */
@@ -38,14 +39,6 @@ export function parseLocalDateKey(key: string): Date | null {
 /** Positive when `value` is on a later local day than `base`. */
 export function dayDifference(value: Date, base: Date): number {
   return dayNumber(value) - dayNumber(base);
-}
-
-/** Sunday of the current Monday-first week, at local midnight. */
-export function endOfLocalWeek(value: Date): Date {
-  const daysUntilSunday = (7 - value.getDay()) % 7;
-  const end = startOfLocalDay(value);
-  end.setDate(end.getDate() + daysUntilSunday);
-  return end;
 }
 
 export function isTimedIdea(idea: Pick<Idea, "dueAt" | "dueDate">): boolean {
@@ -111,7 +104,9 @@ export function dueChip(
     }
     return { kind: "allDay" };
   }
-  if (dayNumber(dueDay) <= dayNumber(endOfLocalWeek(now))) {
+  // Same rolling 1..6 day window as the `week` due state, so a chip in the
+  // "Next 7 days" group always shows a weekday, never a date.
+  if (diff <= WEEK_DAYS) {
     return {
       kind: "weekday",
       label: dueDay.toLocaleDateString(locale, { weekday: "short" }),

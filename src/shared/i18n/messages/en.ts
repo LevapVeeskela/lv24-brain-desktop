@@ -766,7 +766,7 @@ export const en = {
   "ideas.noMatchesHint": "Clear the search or widen the project scope.",
   "ideas.group.overdue": "Overdue",
   "ideas.group.today": "Today",
-  "ideas.group.week": "This week",
+  "ideas.group.week": "Next 7 days",
   "ideas.group.later": "Later",
   "ideas.group.done": "Done",
   "ideas.complete": "Complete {title}",

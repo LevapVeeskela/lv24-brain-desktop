@@ -6,8 +6,8 @@ import { isClosedIdeaStatus, type Idea } from "./types";
  */
 export type IdeaDueState = "none" | "overdue" | "today" | "week" | "later";
 
-/** The last local day offset (inclusive) that is still `week`. */
-const WEEK_DAYS = 6;
+/** The last local day offset (inclusive) that is still `week` (rolling). */
+export const WEEK_DAYS = 6;
 const DAY_MS = 86_400_000;
 const DATE_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
 

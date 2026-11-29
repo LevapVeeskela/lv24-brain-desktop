@@ -69,10 +69,10 @@ export function ideaDueLabel(
   if (!chip) {
     return null;
   }
-  if (state === "overdue" && (chip.kind === "time" || chip.kind === "allDay")) {
-    // A due that passed earlier today: same-day time, but overdue wording.
-    const time = chip.kind === "time" ? chip.time : t("ideas.dueAllDay");
-    return { text: t("ideas.overdueSince", { time }), overdue: true };
+  if (state === "overdue" && chip.kind === "time") {
+    // A timed due that passed earlier today: same-day time, overdue wording.
+    // (An all-day date is never overdue on its own day.)
+    return { text: t("ideas.overdueSince", { time: chip.time }), overdue: true };
   }
   return { text: dueChipText(chip, t), overdue: state === "overdue" };
 }

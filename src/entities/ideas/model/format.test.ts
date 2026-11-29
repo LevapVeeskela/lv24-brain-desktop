@@ -5,7 +5,6 @@ import {
   daysOverdue,
   dueChip,
   dueInputs,
-  endOfLocalWeek,
   formatIdeaDue,
   formatLeadParts,
   ideaDueDay,
@@ -30,7 +29,6 @@ describe("idea date helpers", () => {
     expect(parseLocalDateKey("2026-02-31")).toBeNull();
     expect(parseLocalDateKey("27.11.2026")).toBeNull();
     expect(dayDifference(new Date(2026, 10, 29), now)).toBe(2);
-    expect(endOfLocalWeek(now).getDate()).toBe(29);
   });
 
   it("groups timed and all-day ideas by their local due day", () => {
@@ -70,6 +68,14 @@ describe("idea date helpers", () => {
       kind: "weekday",
       label: "Sun",
     });
+    // Rolling 6 days (the `week` due state), not the calendar week: Thursday
+    // Dec 3 is 6 days after Friday Nov 27, so it is a weekday chip.
+    const thursday = ideaFixture({ dueDate: "2026-12-03" });
+    expect(dueState(thursday, now)).toBe("week");
+    expect(dueChip(thursday, now, "en")).toEqual({ kind: "weekday", label: "Thu" });
+    const nextFriday = ideaFixture({ dueDate: "2026-12-04" });
+    expect(dueState(nextFriday, now)).toBe("later");
+    expect(dueChip(nextFriday, now, "en")).toEqual({ kind: "date", label: "Dec 4" });
     expect(dueChip(ideaFixture({ dueDate: "2026-12-10" }), now, "en")).toEqual({
       kind: "date",
       label: "Dec 10",

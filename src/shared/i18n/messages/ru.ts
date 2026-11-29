@@ -768,7 +768,7 @@ export const ru: Messages = {
   "ideas.noMatchesHint": "Очистите поиск или расширьте область проекта.",
   "ideas.group.overdue": "Просрочено",
   "ideas.group.today": "Сегодня",
-  "ideas.group.week": "На этой неделе",
+  "ideas.group.week": "Ближайшие 7 дней",
   "ideas.group.later": "Позже",
   "ideas.group.done": "Готово",
   "ideas.complete": "Завершить «{title}»",

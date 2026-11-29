@@ -768,7 +768,7 @@ export const zh: Messages = {
   "ideas.noMatchesHint": "清除搜索或扩大项目范围。",
   "ideas.group.overdue": "已逾期",
   "ideas.group.today": "今天",
-  "ideas.group.week": "本周",
+  "ideas.group.week": "未来 7 天",
   "ideas.group.later": "以后",
   "ideas.group.done": "已完成",
   "ideas.complete": "完成「{title}」",

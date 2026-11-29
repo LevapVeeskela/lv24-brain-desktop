@@ -38,7 +38,7 @@ describe("IdeasPage", () => {
     expect(html).toContain("2 due today");
     expect(html).toContain("Overdue");
     expect(html).toContain("Today");
-    expect(html).toContain("This week");
+    expect(html).toContain("Next 7 days");
     expect(html).toContain("Later");
     expect(html).toContain("Позвонить стоматологу");
     expect(html).toContain("2d overdue");
@@ -253,7 +253,7 @@ describe("IdeasPage", () => {
     );
     expect(ru).toContain('<h2 class="sr-only">Идеи</h2>');
     expect(ru).toContain("Сегодня");
-    expect(ru).toContain("На этой неделе");
+    expect(ru).toContain("Ближайшие 7 дней");
 
     const zh = renderPage(
       <IdeasPage ideas={ideas} projects={projects} />,
