@@ -3176,6 +3176,24 @@ body.has-idea-drawer .feedback-channel {
   font-weight: 600;
 }
 
+/* Narrow cells (the default 980 px window): the time gets its own first
+   line, so the title keeps the full chip width. */
+@media (max-width: 980px) {
+  .calendar-chip.is-timed {
+    flex-wrap: wrap;
+  }
+
+  .calendar-chip.is-timed .calendar-chip-time {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  /* The marks and the title share the second line. */
+  .calendar-chip.is-timed .calendar-chip-title {
+    flex: 1 1 0;
+  }
+}
+
 /* Two lines before the ellipsis keep narrow cells readable. */
 .calendar-chip-title {
   display: -webkit-box;
