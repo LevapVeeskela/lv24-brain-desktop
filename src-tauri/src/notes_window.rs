@@ -178,7 +178,10 @@ pub fn clamp_geometry(saved: NotesGeometry, monitors: &[MonitorArea]) -> Option<
         (min, max)
     };
     let (min_x, max_x) = span(monitor.x, monitor.width, width);
-    let (min_y, max_y) = span(monitor.y, monitor.height, height);
+    let (_, max_y) = span(monitor.y, monitor.height, height);
+    // No tolerance above the top edge: a window there would hide its title bar
+    // (Windows reports no invisible border on top).
+    let min_y = i64::from(monitor.y);
     Some(NotesGeometry {
         x: clamp_i64(saved.x, min_x, max_x),
         y: clamp_i64(saved.y, min_y, max_y),
@@ -619,8 +622,8 @@ mod tests {
         let monitors = [monitor(0, 0, 1920, 1040)];
         assert_eq!(
             clamp_geometry(geometry(1800, -20, 420, 520), &monitors),
-            Some(geometry(1508, -8, 420, 520)),
-            "pulled back to the border tolerance"
+            Some(geometry(1508, 0, 420, 520)),
+            "pulled back to the border tolerance, the top edge without it"
         );
         assert_eq!(
             clamp_geometry(geometry(10, 10, 4000, 3000), &monitors),
@@ -643,11 +646,30 @@ mod tests {
         // At 150 % the tolerance scales to 12 physical px.
         let mut hidpi = monitor(0, 0, 2880, 1560);
         hidpi.scale = 1.5;
-        let snapped = geometry(-11, -11, 900, 900);
+        let snapped = geometry(-11, 0, 900, 900);
         assert_eq!(clamp_geometry(snapped, &[hidpi]), Some(snapped));
         assert_eq!(
             clamp_geometry(geometry(-40, 0, 900, 900), &[hidpi]),
             Some(geometry(-12, 0, 900, 900))
+        );
+    }
+
+    #[test]
+    fn the_top_edge_gets_no_border_tolerance() {
+        let monitors = [monitor(0, 40, 1920, 1000)];
+        assert_eq!(
+            clamp_geometry(geometry(100, 35, 420, 520), &monitors),
+            Some(geometry(100, 40, 420, 520)),
+            "never above the work area top"
+        );
+        // The bottom edge keeps the tolerance (invisible border below).
+        assert_eq!(
+            clamp_geometry(geometry(100, 527, 420, 520), &monitors),
+            Some(geometry(100, 527, 420, 520))
+        );
+        assert_eq!(
+            clamp_geometry(geometry(100, 600, 420, 520), &monitors),
+            Some(geometry(100, 528, 420, 520))
         );
     }
 
