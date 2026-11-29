@@ -10,7 +10,6 @@ import type { EngineStore } from "@/entities/engine/model/EngineStore";
 import type { SearchStore } from "@/entities/memory/model/SearchStore";
 import { SEARCH_MIN_LENGTH, type SearchHit } from "@/entities/memory/model/types";
 import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
-import { useOpenNotes } from "@/features/open-notes";
 import { useI18n } from "@/shared/i18n";
 import { Badge } from "@/shared/ui/Badge";
 import {
@@ -35,17 +34,19 @@ export const CommandPalette = observer(function CommandPalette({
   projects,
   engine,
   ideaDrawerId = null,
+  onOpenNotes,
 }: {
   search: SearchStore;
   projects: ProjectsStore;
   engine: EngineStore;
   /** Id of the idea open in the Ideas drawer; scopes the notes commands. */
   ideaDrawerId?: string | null;
+  /** Opens the Notes window; the app composes it (no feature-to-feature import). */
+  onOpenNotes: (context?: string) => void;
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const openNotes = useOpenNotes();
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const paletteRef = useRef<HTMLDivElement>(null);
@@ -153,7 +154,7 @@ export const CommandPalette = observer(function CommandPalette({
       return;
     }
     if ("notes" in item.action) {
-      openNotes(item.action.notes.context);
+      onOpenNotes(item.action.notes.context);
       return;
     }
     navigate(item.action.to);

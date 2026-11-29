@@ -5,6 +5,7 @@ import type { RootStore } from "@/app/model/RootStore";
 import { AppHeader } from "@/widgets/app-header/ui/AppHeader";
 import { AppRail } from "@/widgets/app-rail/ui/AppRail";
 import { CommandPalette } from "@/features/command-palette/ui/CommandPalette";
+import { useOpenNotes } from "@/features/open-notes";
 import { OAuthCallbackCard } from "@/features/oauth-callback/ui/OAuthCallbackCard";
 import { RemindersProvider } from "@/features/reminders/model/RemindersProvider";
 import { RemindersSurface } from "@/features/reminders/ui/RemindersBanner";
@@ -64,6 +65,7 @@ export const AppLayout = observer(function AppLayout({
 }) {
   const { t, locale } = useI18n();
   const location = useLocation();
+  const openNotes = useOpenNotes();
   const engine = store.engine;
   const mainRef = useRef<HTMLElement>(null);
   const previousPathname = useRef(location.pathname);
@@ -169,6 +171,7 @@ export const AppLayout = observer(function AppLayout({
         projects={store.projects}
         engine={store.engine}
         ideaDrawerId={store.ideas.drawerId}
+        onOpenNotes={openNotes}
       />
       <ConfirmDialog
         open={quitOpen}

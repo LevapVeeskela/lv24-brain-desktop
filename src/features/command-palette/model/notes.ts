@@ -1,4 +1,4 @@
-import { ideaNotesContext, projectNotesContext } from "@/features/open-notes";
+import { ideaNotesContext, projectNotesContext } from "@/entities/memo";
 import type { MessageKey } from "@/shared/i18n";
 
 /** A palette command that opens the Notes window instead of navigating. */

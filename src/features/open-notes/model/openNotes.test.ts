@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ideaNotesContext,
   isValidNotesContext,
-  openNotes,
   projectNotesContext,
   recordNotesContext,
-} from "./openNotes";
+} from "@/entities/memo";
+import { openNotes } from "./openNotes";
 
 describe("notes context builders", () => {
   it("builds the exact shapes the Rust command accepts", () => {
