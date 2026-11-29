@@ -1334,9 +1334,11 @@ pub fn toast_locale(raw: &str) -> Option<&'static str> {
 }
 
 /// The main window's UI language changed: store it and relabel the toast
-/// buttons. Unknown values are refused.
+/// buttons. Main window only (capability and label check); unknown values
+/// are refused.
 #[tauri::command]
-pub fn app_locale_set(app: AppHandle, locale: String) -> Result<(), String> {
+pub fn app_locale_set(app: AppHandle, window: WebviewWindow, locale: String) -> Result<(), String> {
+    require_main(&window)?;
     let locale = toast_locale(&locale).ok_or_else(|| "unsupported locale".to_string())?;
     if let Some(store) = app.try_state::<SettingsStore>() {
         store

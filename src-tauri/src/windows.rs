@@ -143,16 +143,17 @@ mod tests {
         for command in [
             "allow-reminders-fallbacks-get",
             "allow-reminders-fallback-dismiss",
+            "allow-app-locale-set",
         ] {
             assert!(main.contains(&command.to_string()), "main lacks {command}");
             assert!(!permissions(NOTES).contains(&command.to_string()));
             assert!(!permissions(CAPTURE).contains(&command.to_string()));
         }
-        // Secondary windows get no reminder command at all.
+        // Secondary windows get no reminder or locale command at all.
         for raw in [NOTES, CAPTURE] {
-            assert!(!permissions(raw)
-                .iter()
-                .any(|permission| permission.contains("reminders")));
+            assert!(!permissions(raw).iter().any(
+                |permission| permission.contains("reminders") || permission.contains("locale")
+            ));
         }
     }
 
