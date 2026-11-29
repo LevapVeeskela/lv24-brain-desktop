@@ -196,8 +196,9 @@ The scheduler runs in Rust (`reminders.rs`) and never depends on a webview.
   (`ToastNotifier.Setting`, `src-tauri/src/toast_setting.rs`) for the AUMID the plugin uses (the
   identifier for an installed build, the PowerShell id from `target\debug|release`). A disabled
   setting (for the app, the user, group policy or the manifest) routes the reminder to the in-app
-  banner and records a delivery warning. The WinRT call runs on a short-lived worker thread and is
-  bounded at 500 ms; an error or a timeout counts as unknown and the toast is tried. The `windows`
+  banner and records a delivery warning. The WinRT call runs on a worker thread (in the MTA) and
+  is bounded at 500 ms; an error or a timeout counts as unknown and the toast is tried. Only one
+  worker exists at a time: while a stuck one has not returned, later toasts skip the query. The `windows`
   crate is a direct dependency only for this, pinned to the exact version
   `tauri-winrt-notification` already brings (`=0.62.2`, feature `UI_Notifications`). Clicks on a
   toast that already moved to the Action Center may still not be reported.

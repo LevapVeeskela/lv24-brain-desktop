@@ -59,7 +59,8 @@ This document records the boundary and the accepted residual risks.
 
 - **Main-only `app_locale_set`.** The main window tells Rust its UI language so the reminder
   toast buttons are translated. The command is granted only in `capabilities/main.json`
-  (`allow-app-locale-set`); `notes` and `capture` cannot call it. It accepts only `en`, `ru` or
+  (`allow-app-locale-set`), and the handler also refuses any window label other than `main`;
+  `notes` and `capture` cannot call it. It accepts only `en`, `ru` or
   `zh` (anything else is refused), stores the value as `locale` in `settings.json` and only
   re-registers the toast action titles; it reads no data and returns nothing.
 - **Window permission boundaries.** `main`, `notes` and `capture` each have their own capability
