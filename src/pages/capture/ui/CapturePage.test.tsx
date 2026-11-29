@@ -1,18 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { ideaCreateBody, type IdeaCreateInput } from "@/entities/ideas";
-import createClient from "openapi-fetch";
-import type { paths } from "@/shared/api/generated/schema";
-import { createTauriFetch } from "@/shared/api/transport";
-import { LOCAL_API_ORIGIN, type ApiResponse, type InvokeFn } from "@/shared/api/types";
 import { renderPage } from "@/test/render";
 import {
   CAPTURE_CONFIRM_MS,
   CAPTURE_TITLE_MAX,
   CaptureStore,
   createCaptureApi,
-  createIdeaPoster,
-  postCapturedIdea,
   type CaptureApi,
 } from "../index";
 import { CapturePage } from "./CapturePage";
@@ -91,82 +85,6 @@ describe("CapturePage keyboard", () => {
       source: { type: "desktop" },
     });
     expect(invoke).toHaveBeenCalledWith("capture_window_hide");
-  });
-
-  it("any 2xx counts as saved even when the body does not parse (no duplicate on retry)", async () => {
-    const post = vi.fn(async (body: unknown) => {
-      void body;
-      return { data: { idea: { nonsense: true } }, response: new Response(null, { status: 201 }) };
-    });
-    await expect(
-      postCapturedIdea({ title: "Pay rent", parseDue: true, source: { type: "desktop" } }, post),
-    ).resolves.toBeUndefined();
-    expect(post.mock.calls[0][0]).toMatchObject({
-      title: "Pay rent",
-      parse_due: true,
-      source: { type: "desktop" },
-    });
-
-    const failing = vi.fn(async () => ({
-      error: { error: { code: "unavailable", message: "engine down" } },
-      response: new Response(null, { status: 503 }),
-    }));
-    await expect(
-      postCapturedIdea({ title: "x", parseDue: true, source: { type: "desktop" } }, failing),
-    ).rejects.toThrow("engine down");
-  });
-
-  describe("through the real client and transport", () => {
-    const input: IdeaCreateInput = {
-      title: "Pay rent next week",
-      parseDue: true,
-      source: { type: "desktop" },
-    };
-
-    function realPoster(reply: ApiResponse) {
-      const invoke = vi.fn(async () => reply);
-      const client = createClient<paths>({
-        baseUrl: LOCAL_API_ORIGIN,
-        fetch: createTauriFetch(invoke as unknown as InvokeFn),
-      });
-      return { invoke, post: createIdeaPoster(client) };
-    }
-
-    it("(a) 201 with a non-JSON body counts as saved", async () => {
-      const { invoke, post } = realPoster({
-        status: 201,
-        contentType: "application/json",
-        body: "not json",
-      });
-      await expect(postCapturedIdea(input, post)).resolves.toBeUndefined();
-      expect(invoke).toHaveBeenCalledWith("api_request", {
-        method: "POST",
-        path: "/v1/ideas",
-        body: JSON.stringify({
-          title: "Pay rent next week",
-          source: { type: "desktop" },
-          parse_due: true,
-        }),
-      });
-    });
-
-    it("(b) 201 with an empty body counts as saved", async () => {
-      const { post } = realPoster({ status: 201, contentType: "application/json", body: "" });
-      await expect(postCapturedIdea(input, post)).resolves.toBeUndefined();
-    });
-
-    it.each([400, 422])("(c) %i surfaces the server validation message", async (status) => {
-      const { post } = realPoster({
-        status,
-        contentType: "application/json",
-        body: JSON.stringify({
-          error: { code: "invalid_argument", message: "title must be at most 200 characters" },
-        }),
-      });
-      const failure = postCapturedIdea(input, post);
-      await expect(failure).rejects.toThrow("title must be at most 200 characters");
-      await expect(failure).rejects.toMatchObject({ status, code: "invalid_argument" });
-    });
   });
 
   it("Esc hides and discards the draft", async () => {

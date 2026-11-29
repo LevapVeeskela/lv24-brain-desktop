@@ -7,18 +7,19 @@ import { tauriInvoke } from "@/shared/api/tauri";
 type IdeaCreateBody = components["schemas"]["IdeaCreate"];
 
 /** One `POST /v1/ideas`; the shape openapi-fetch returns. */
-export type IdeaPoster = (
+type IdeaPoster = (
   body: IdeaCreateBody,
 ) => Promise<{ error?: unknown; response: Response }>;
 
 /**
- * The real `POST /v1/ideas`. The success body is read as text and never
- * parsed (`parseAs: "text"`): openapi-fetch would otherwise call
+ * The only poster: `POST /v1/ideas` with the success body read as text and
+ * never parsed (`parseAs: "text"`). openapi-fetch would otherwise call
  * `response.json()` and reject on an empty or malformed 2xx body, which the UI
  * would show as "Not saved" and a retry would duplicate. Error bodies are
  * still JSON-parsed by openapi-fetch, so `toApiError` keeps the message.
+ * Module-private on purpose: no caller can pass a poster without it.
  */
-export function createIdeaPoster(client: Client<paths>): IdeaPoster {
+function createIdeaPoster(client: Client<paths>): IdeaPoster {
   return (body) => client.POST("/v1/ideas", { body, parseAs: "text" });
 }
 
@@ -27,7 +28,7 @@ export function createIdeaPoster(client: Client<paths>): IdeaPoster {
  * window only needs "it was stored", and a parse failure reported as "Not
  * saved" would invite a retry that duplicates the idea.
  */
-export async function postCapturedIdea(
+async function postCapturedIdea(
   input: IdeaCreateInput,
   post: IdeaPoster,
 ): Promise<void> {
