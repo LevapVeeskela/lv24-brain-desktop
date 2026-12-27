@@ -18,6 +18,37 @@ function stores() {
 }
 
 describe("SearchPage", () => {
+  it.each([
+    ["en", "Recency", "Importance", "Pin boost"],
+    ["ru", "Давность", "Важность", "Вклад закрепления"],
+    ["zh", "时效性", "重要性", "置顶加权"],
+  ] as const)("links to each result's own project and translates real signals in %s", (locale, recency, importance, pin) => {
+    const all = stores();
+    const hit = {
+      id: "state-1", kind: "state", title: "Status", preview: "", projectId: "проект 开发 #1?",
+      score: 0.9, matchReasons: ["bm25", "importance", "pin", "recency", "vector"],
+    };
+    all.search.query = "status";
+    all.search.allProjects = true;
+    all.search.hits = [
+      { ...hit, validFrom: "2026-01-03T05:30:00Z", explain: { bm25: 0.5, recency: 0, importance: 0.11, pin: 0.2, link: 0 } },
+      { ...hit, kind: "note", id: "n 2", title: "A".repeat(300) },
+      { ...hit, kind: "note", id: "", title: "", projectId: "", matchReasons: [] },
+    ];
+    const html = renderPage(<SearchPage {...all} />, locale);
+    const project = encodeURIComponent(hit.projectId);
+    expect(html).toContain(`href="/projects/${project}"`);
+    expect(html).toContain(`href="/memory/note/n%202?project=${project}"`);
+    expect(html).not.toContain('href="/projects/"');
+    expect(html).not.toContain("project=lv24");
+    expect(html).not.toContain("/memory/state/");
+    expect(html).toContain("2026-01-03T05:30:00Z");
+    expect(html).toContain(recency);
+    expect(html).toContain(importance);
+    expect(html).toContain(pin);
+    expect(html).toContain("0.110");
+    expect(html).not.toContain("undefined");
+  });
   it("renders ranked results, filters and explain data", () => {
     const { projects, search, engine } = stores();
     const page = searchPage(
@@ -91,6 +122,7 @@ describe("SearchPage", () => {
     );
     expect(html).toContain('role="alert"');
     expect(html).toContain("index down");
+    expect(html).not.toContain("No matches");
     expect(html).toContain("Retry");
   });
 });

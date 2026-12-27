@@ -1,24 +1,23 @@
 import { useEffect, useRef } from "react";
 import { observer } from "mobx-react-lite";
-import { Link, useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import type { EngineStore } from "@/entities/engine/model/EngineStore";
-import { recordPath } from "@/entities/memory/model/links";
 import type { SearchStore } from "@/entities/memory/model/SearchStore";
 import {
   SEARCH_KINDS,
   SEARCH_MIN_LENGTH,
   type SearchKind,
 } from "@/entities/memory/model/types";
-import { RecordKindBadge } from "@/entities/memory/ui/MemoryBadges";
 import type { ProjectsStore } from "@/entities/project/model/ProjectsStore";
 import { useI18n, type MessageKey } from "@/shared/i18n";
-import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Loading } from "@/shared/ui/Loading";
 import { Notice } from "@/shared/ui/Notice";
 import { Select } from "@/shared/ui/Select";
+import { editSearch, openSearch } from "../model/searchLocation";
+import { SearchResult } from "./SearchResult";
 
 const searchKindKeys: Record<SearchKind, MessageKey> = {
   note: "record.kind.note",
@@ -38,36 +37,36 @@ export const SearchPage = observer(function SearchPage({
   engine: EngineStore;
 }) {
   const { t } = useI18n();
-  const [params] = useSearchParams();
-  const appliedParam = useRef<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const { key } = useLocation();
+  const opened = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const projectId = projects.selectedId;
-  const queryParam = params.get("q") ?? "";
+  const subtitle = t(search.allProjects ? "search.allSubtitle" : "search.subtitle");
+  const queryParam = params.get("q");
 
   useEffect(() => {
     void projects.load();
   }, [projects]);
 
   useEffect(() => {
-    if (!projectId) {
-      return;
-    }
-    search.setProject(projectId, { search: engine.isRunning });
-    if (engine.isRunning && search.query.trim().length >= SEARCH_MIN_LENGTH) {
-      search.submit();
-    }
+    opened.current = false;
+    return search.resetResults;
   }, [engine.isRunning, projectId, search]);
 
   useEffect(() => {
-    if (
-      queryParam &&
-      queryParam !== appliedParam.current &&
-      engine.isRunning
-    ) {
-      appliedParam.current = queryParam;
-      search.setQuery(queryParam);
-      search.submit();
-    }
-  }, [engine.isRunning, queryParam, search]);
+    if (!projectId || !engine.isRunning) return;
+    // Removing q on edit must not interrupt the debounce. A fresh palette
+    // navigation gets a new key even when it repeats the same query.
+    if (opened.current && queryParam === null) return;
+    opened.current = true;
+    openSearch(search, projectId, queryParam);
+  }, [engine.isRunning, projectId, queryParam, key, search]);
+
+  const edit = (value: string): void => {
+    const updated = editSearch(search, value, params);
+    if (updated) setParams(updated, { replace: true });
+  };
 
   const toggleKind = (kind: SearchKind): void => {
     const next = search.filters.kinds.includes(kind)
@@ -77,11 +76,11 @@ export const SearchPage = observer(function SearchPage({
   };
 
   return (
-    <div className="page">
+    <div className="page search-page" data-testid="search-page">
       <div className="page-header">
         <div>
           <h2>{t("search.title")}</h2>
-          <p className="muted">{t("search.subtitle")}</p>
+          <p className="muted">{subtitle}</p>
         </div>
       </div>
 
@@ -100,23 +99,43 @@ export const SearchPage = observer(function SearchPage({
             search.submit();
           }}
         >
-          <div className="inline-field">
+          <div className="inline-field search-controls">
             <input
               className="input"
               type="search"
+              ref={inputRef}
+              data-testid="search-input"
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && search.query && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  edit("");
+                }
+              }}
               maxLength={256}
               disabled={!engine.isRunning}
               aria-label={t("search.placeholder")}
               placeholder={t("search.placeholder")}
               value={search.query}
-              onChange={(event) => search.setQuery(event.target.value)}
+              onChange={(event) => edit(event.target.value)}
             />
-            <Button variant="primary" type="submit" disabled={!projectId || !engine.isRunning}>
+            {search.query && (
+              <Button
+                variant="ghost"
+                data-testid="search-clear"
+                onClick={() => {
+                  edit("");
+                  inputRef.current?.focus();
+                }}
+              >
+                {t("search.clear")}
+              </Button>
+            )}
+            <Button variant="primary" data-testid="search-submit" type="submit" disabled={!projectId || !engine.isRunning || search.tooShort}>
               {t("search.submit")}
             </Button>
           </div>
 
-          <fieldset className="search-filters" disabled={!engine.isRunning}>
+          <fieldset data-testid="search-filters" className="search-filters" disabled={!engine.isRunning || !projectId}>
             <legend>{t("search.filters")}</legend>
             <div className="checkbox-grid">
               {SEARCH_KINDS.map((kind) => (
@@ -194,7 +213,7 @@ export const SearchPage = observer(function SearchPage({
 
       {search.notice || search.relaxed ? (
         <Notice variant="info">
-          <span>{search.notice ?? t("search.relaxed")}</span>
+          <span>{search.relaxed ? t("search.relaxed") : search.notice}</span>
         </Notice>
       ) : null}
 
@@ -214,111 +233,57 @@ export const SearchPage = observer(function SearchPage({
         </Notice>
       ) : null}
 
-      {!projectId ? (
-        <EmptyState title={t("memory.noProject")} />
-      ) : search.tooShort && !search.searched ? (
-        <EmptyState
-          title={t("search.tooShort", { count: SEARCH_MIN_LENGTH })}
-          hint={t("search.subtitle")}
-        />
-      ) : search.loading && search.hits.length === 0 ? (
-        <Loading label={t("search.loading")} />
-      ) : search.isEmpty ? (
-        <EmptyState
-          title={t("search.empty", { query: search.appliedQuery })}
-          hint={t("search.emptyHint")}
-          action={
-            <Button variant="link" onClick={search.clearFilters}>
-              {t("memory.clearFilters")}
-            </Button>
-          }
-        />
-      ) : search.hits.length > 0 ? (
-        <Card>
-          <div className="card-header">
-            <div>
-              <h3>{t("search.resultsCount", { count: search.hits.length })}</h3>
-              <p className="muted small">{search.appliedQuery}</p>
-            </div>
-          </div>
-          <ul className="search-results">
-            {search.hits.map((hit) => (
-              <li key={`${hit.projectId}-${hit.id}`} className="search-hit">
-                <div className="search-hit-main">
-                  <div className="badge-row">
-                    {hit.kind === "state" ? (
-                      <Badge tone="info">{t("record.kind.state")}</Badge>
-                    ) : (
-                      <RecordKindBadge kind={hit.kind as Exclude<SearchKind, "state">} />
-                    )}
-                    <Badge>{t("search.score", { score: hit.score.toFixed(2) })}</Badge>
-                    {search.allProjects ? (
-                      <Badge tone="neutral">
-                        {t("search.project", { project: hit.projectId })}
-                      </Badge>
-                    ) : null}
-                    {hit.supersededBy ? <Badge tone="warning">{t("record.superseded")}</Badge> : null}
-                  </div>
-                  <h4 className="search-hit-title">
-                    {hit.kind === "state" ? (
-                      <span>{hit.title}</span>
-                    ) : (
-                      <Link
-                        className="table-link"
-                        to={recordPath(
-                          hit.kind as Exclude<SearchKind, "state">,
-                          hit.id,
-                          hit.projectId,
-                        )}
-                      >
-                        {hit.title}
-                      </Link>
-                    )}
-                  </h4>
-                  <p className="search-preview">{hit.preview}</p>
-                  {hit.matchReasons.length > 0 ? (
-                    <p className="muted small">
-                      {t("search.matchReasons", {
-                        reasons: hit.matchReasons.join(", "),
-                      })}
-                    </p>
-                  ) : null}
-                  {hit.explain ? (
-                    <details className="search-explain">
-                      <summary>{t("search.explainTitle")}</summary>
-                      <dl className="explain-grid">
-                        <dt>bm25</dt>
-                        <dd>{hit.explain.bm25.toFixed(3)}</dd>
-                        <dt>recency</dt>
-                        <dd>{hit.explain.recency.toFixed(3)}</dd>
-                        <dt>importance</dt>
-                        <dd>{hit.explain.importance.toFixed(3)}</dd>
-                        <dt>pin</dt>
-                        <dd>{hit.explain.pin.toFixed(3)}</dd>
-                        <dt>link</dt>
-                        <dd>{hit.explain.link.toFixed(3)}</dd>
-                      </dl>
-                    </details>
-                  ) : null}
-                </div>
-                <span className="muted small">
-                  {hit.scope ?? hit.subtype ?? hit.kind}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {search.hasMore ? (
-            <div className="form-actions">
-              <Button
-                loading={search.loadingMore}
-                onClick={() => void search.loadMore()}
-              >
-                {t("common.loadMore")}
+      <div className="search-content" aria-busy={search.loading || search.loadingMore}>
+        {!projectId ? (
+          <EmptyState title={t("memory.noProject")} />
+        ) : search.tooShort && !search.searched ? (
+          <EmptyState
+            title={t("search.tooShort", { count: SEARCH_MIN_LENGTH })}
+            hint={subtitle}
+          />
+        ) : search.loading && search.hits.length === 0 ? (
+          <Loading label={t("search.loading")} />
+        ) : search.isEmpty ? (
+          <EmptyState
+            title={t("search.empty", { query: search.appliedQuery })}
+            hint={t("search.emptyHint")}
+            action={
+              <Button variant="link" onClick={search.clearFilters}>
+                {t("memory.clearFilters")}
               </Button>
+            }
+          />
+        ) : search.hits.length > 0 ? (
+          <Card>
+            <div className="card-header">
+              <div>
+                <h3 aria-live="polite">{t("search.resultsCount", { count: search.hits.length })}</h3>
+                <p className="muted small">{search.appliedQuery}</p>
+              </div>
             </div>
-          ) : null}
-        </Card>
-      ) : null}
+            <ul className="search-results">
+              {search.hits.map((hit) => (
+                <SearchResult
+                  key={JSON.stringify([hit.projectId, hit.kind, hit.id])}
+                  hit={hit}
+                  fallbackProject={search.allProjects ? undefined : projectId}
+                />
+              ))}
+            </ul>
+            {search.hasMore ? (
+              <div className="form-actions">
+                <Button
+                  data-testid="search-more"
+                  loading={search.loadingMore}
+                  onClick={() => void search.loadMore()}
+                >
+                  {t("common.loadMore")}
+                </Button>
+              </div>
+            ) : null}
+          </Card>
+        ) : null}
+      </div>
     </div>
   );
 });

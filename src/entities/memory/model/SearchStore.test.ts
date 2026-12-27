@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { memorySource } from "@/test/api";
+import { deferred, memorySource } from "@/test/api";
 import { searchPage } from "@/test/fixtures";
 import { SearchStore, type SearchScheduler } from "./SearchStore";
 
@@ -24,6 +24,73 @@ function immediateScheduler(): SearchScheduler {
 }
 
 describe("SearchStore", () => {
+  it("uses the current text immediately on filter changes, without sending the delayed query again", async () => {
+    vi.useFakeTimers();
+    try {
+      const search = vi.fn(async ({ query }: { query: string }) =>
+        searchPage([hit], { query, hasMore: true, nextCursor: "old" }));
+      const store = new SearchStore(memorySource({ search }));
+      store.setProject("alpha");
+      store.setQuery("first");
+      await vi.advanceTimersByTimeAsync(220);
+      expect(store.hasMore).toBe(true);
+      store.setQuery("  next phrase  ");
+      expect(store.hasMore).toBe(false);
+      expect(store.hits).toEqual([]);
+      await store.loadMore();
+      await vi.advanceTimersByTimeAsync(219);
+      expect(search).toHaveBeenCalledTimes(1);
+      store.setFilters({ kinds: ["decision"] });
+      expect(search).toHaveBeenLastCalledWith(expect.objectContaining({
+        query: "next phrase", cursor: undefined,
+        filters: expect.objectContaining({ kinds: ["decision"] }),
+      }));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(search).toHaveBeenCalledTimes(2);
+      store.setQuery("new phrase");
+      store.clearFilters();
+      expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ query: "new phrase" }));
+      store.setQuery("newer");
+      store.setQuery("");
+      store.clearFilters();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(search).toHaveBeenCalledTimes(3);
+      expect(store.hits).toEqual([]);
+      expect(store.loading).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("discards in-flight pages during typing, delayed callbacks after cancellation and errors after disposal", async () => {
+    const callbacks: (() => void)[] = [];
+    const first = deferred<ReturnType<typeof searchPage>>();
+    const second = deferred<ReturnType<typeof searchPage>>();
+    const search = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const store = new SearchStore(memorySource({ search }), {
+      scheduler: { set: (callback) => callbacks.push(callback), clear: () => undefined },
+    });
+    store.setProject("alpha");
+    store.setQuery("first");
+    store.submit();
+    store.setQuery("second");
+    first.resolve(searchPage([hit]));
+    await Promise.resolve();
+    expect(store.hits).toEqual([]);
+    expect(store.loading).toBe(true);
+    callbacks[0]();
+    expect(search).toHaveBeenCalledTimes(1);
+    callbacks[1]();
+    expect(search).toHaveBeenCalledTimes(2);
+    store.dispose();
+    second.reject(new Error("late error"));
+    await Promise.resolve();
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+    store.setQuery("third");
+    store.resetResults();
+    callbacks[2]();
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
   it("debounces queries, keeps short input empty and reports errors", async () => {
     let pending: (() => void) | null = null;
     const scheduler: SearchScheduler = {

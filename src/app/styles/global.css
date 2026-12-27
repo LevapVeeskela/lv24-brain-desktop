@@ -1657,6 +1657,32 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
   overflow-wrap: anywhere;
 }
 
+.search-page,
+.search-content,
+.search-page .card,
+.search-page .field,
+.search-filters {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.search-controls .input {
+  flex: 1 1 14rem;
+}
+
+.search-project {
+  align-self: flex-start;
+  max-width: 100%;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.search-page .table-link,
+.search-page .badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .search-form {
   display: flex;
   flex-direction: column;
@@ -1681,6 +1707,7 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 }
 
 .search-filters .checkbox-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
   margin-bottom: var(--space-3);
 }
 
@@ -1702,15 +1729,22 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 }
 
 .search-hit-main {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.search-hit-title {
-  margin: 0;
+.card .search-hit-title {
+  margin: var(--space-1) 0;
   font-size: var(--text-md);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.search-hit-main > p {
+  margin: 0;
 }
 
 .search-preview {
@@ -1721,13 +1755,15 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
 
 .search-explain summary {
   min-height: var(--control-min);
+  width: fit-content;
+  padding-block: var(--space-2);
   color: var(--accent);
   cursor: pointer;
 }
 
 .explain-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: var(--space-1) var(--space-3);
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
@@ -2020,8 +2056,20 @@ h1, h2, h3, h4, p { overflow-wrap: anywhere; }
     width: auto;
   }
 
-  .search-hit {
-    flex-direction: column;
+  .search-controls .input {
+    flex-basis: 100%;
+  }
+
+  .search-controls .btn {
+    flex: 1;
+  }
+
+  .search-filters .filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .search-filters .checkbox-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   }
 
   .palette-backdrop {

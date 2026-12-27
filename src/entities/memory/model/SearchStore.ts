@@ -66,23 +66,16 @@ export class SearchStore {
   }
 
   get isEmpty(): boolean {
-    return this.searched && !this.loading && this.hits.length === 0;
+    return this.searched && !this.error && !this.loading && this.hits.length === 0;
   }
 
   setProject(projectId: string, options: { search?: boolean } = {}): void {
     if (this.projectId === projectId) {
       return;
     }
-    const previousQuery = this.query;
     this.projectId = projectId;
-    this.cancelTimer();
-    this.resetResults();
-    if (
-      options.search !== false &&
-      previousQuery.trim().length >= SEARCH_MIN_LENGTH
-    ) {
-      this.setQuery(previousQuery);
-    }
+    if (options.search === false) this.resetResults();
+    else this.setQuery(this.query);
   }
 
   setAllProjects(value: boolean): void {
@@ -90,48 +83,36 @@ export class SearchStore {
       return;
     }
     this.allProjects = value;
-    this.cancelTimer();
-    this.resetResults();
-    if (this.query.trim().length >= SEARCH_MIN_LENGTH) {
-      this.submit();
-    }
+    this.submit();
   }
 
   setQuery(value: string): void {
     this.query = value;
-    this.cancelTimer();
-    const trimmed = value.trim();
-    if (trimmed.length < SEARCH_MIN_LENGTH) {
-      this.resetResults();
-      return;
-    }
+    // Invalidate both the cursor and outstanding pages before the debounce window.
+    this.resetResults();
+    if (this.tooShort || !this.projectId) return;
+    const token = this.token;
+    this.loading = true;
     this.timer = this.scheduler.set(() => {
-      this.timer = null;
-      void this.run(trimmed, true);
+      if (token === this.token) this.submit();
     }, this.debounceMs);
   }
 
   submit(): void {
-    this.cancelTimer();
-    const trimmed = this.query.trim();
-    if (trimmed.length < SEARCH_MIN_LENGTH) {
-      this.resetResults();
-      return;
-    }
-    void this.run(trimmed, true);
+    this.resetResults();
+    if (this.tooShort || !this.projectId) return;
+    this.appliedQuery = this.query.trim();
+    this.loading = true;
+    void this.runPage(this.appliedQuery);
   }
 
   setFilters(patch: Partial<SearchFilters>): void {
-    this.cancelTimer();
     this.filters = {
       ...this.filters,
       ...patch,
       kinds: patch.kinds ? [...patch.kinds] : this.filters.kinds,
     };
-    const query = this.appliedQuery || this.query.trim();
-    if (query.length >= SEARCH_MIN_LENGTH) {
-      void this.run(query, true);
-    }
+    this.submit();
   }
 
   clearFilters(): void {
@@ -152,13 +133,13 @@ export class SearchStore {
   }
 
   retry(): void {
-    if (this.appliedQuery.length >= SEARCH_MIN_LENGTH) {
-      void this.run(this.appliedQuery, true);
-    }
+    if (this.hasMore && this.cursor) void this.loadMore();
+    else this.submit();
   }
 
   resetResults(): void {
     this.token++;
+    this.cancelTimer();
     this.appliedQuery = "";
     this.hits = [];
     this.page = 0;
@@ -174,8 +155,7 @@ export class SearchStore {
   }
 
   dispose(): void {
-    this.cancelTimer();
-    this.token++;
+    this.resetResults();
   }
 
   dismissError(): void {
@@ -190,32 +170,6 @@ export class SearchStore {
     }
   }
 
-  private async run(query: string, reset: boolean): Promise<void> {
-    this.resetInFlight(query);
-    if (reset) {
-      this.appliedQuery = query;
-    }
-    await this.runPage(query, reset ? undefined : this.cursor ?? undefined);
-  }
-
-  private resetInFlight(query: string): void {
-    if (this.projectId === null) {
-      this.resetResults();
-      return;
-    }
-    this.token++;
-    runInAction(() => {
-      this.loading = true;
-      this.loadingMore = false;
-      this.error = null;
-      this.notice = null;
-      if (this.appliedQuery !== query) {
-        this.hits = [];
-        this.searched = false;
-      }
-    });
-  }
-
   private async runPage(query: string, cursor?: string): Promise<void> {
     const projectId = this.projectId;
     if (!projectId) {
@@ -226,6 +180,7 @@ export class SearchStore {
     if (appending) {
       runInAction(() => {
         this.loadingMore = true;
+        this.dismissError();
       });
     }
     try {
