@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       engine_version:
-        description: "LV24 Brain engine version to bundle (for example 0.29.0; desktop 1.9 requires >= 0.29.0)"
+        description: "LV24 Brain engine version to bundle (use the latest verified pin, currently 0.34.1)"
         required: false
         type: string
-        default: "0.29.0"
+        default: "0.34.1"
       signed:
         description: "Create updater artifacts and signatures (requires TAURI_SIGNING_PRIVATE_KEY)"
         required: false

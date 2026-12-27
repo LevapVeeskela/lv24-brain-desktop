@@ -1,4 +1,4 @@
-﻿# Packaging and release (v1.9.0)
+﻿# Packaging and release (v1.9.1)
 
 The desktop app downloads the matching engine release binary at build time and
 bundles it as a Tauri sidecar. The supervisor finds it next to the desktop
@@ -13,7 +13,7 @@ Inputs:
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `engine_version` | `0.29.0` | LV24 Brain engine release to bundle. 1.9.0 requires engine >= 0.29.0 (memos, idea snooze/review/proposals). |
+| `engine_version` | `0.34.1` | Desktop 1.9.1 uses the six verified CLI checksums for Brain 0.34.1. |
 | `signed` | `false` | Create updater artifacts and signatures. Requires repo secrets. |
 | `publish_release` | `false` | Publish a GitHub release and `latest.json`. Requires `signed=true` and a tag. |
 | `tag` | empty | Release tag, for example `v1.2.0`. Required only for publishing. |
@@ -37,21 +37,17 @@ stays buildable without downloaded sidecars, but bundling still needs the
 updater signing key unless the unsigned override is passed. Engine upgrades
 require updating the pin file.
 
-## Release 1.9.0
+## Release 1.9.1
 
-Desktop 1.9.0 ("Notes widget") targets engine `0.29.0`: it uses memos, `idea snooze`, `idea review`
-and idea proposals, so it needs engine 0.29.0 or newer. The `engine_version` default in
-`desktop.yml` is `0.29.0`, but its reviewed checksums are **not pinned yet**: the engine release is
-not published. Until the `0.29.0` hashes from the released `checksums.txt` are added to
-`scripts/engine-checksums.json`, `fetch-engine.mjs` stops with
-`No pinned checksum for ... in engine 0.29.0`. Adding that pin is the remaining packaging step;
-do not bundle an older engine. The vendored `localapi-v1` file and the generated client match the
-engine 0.29.0 contract (`npm run api:check`).
+Desktop 1.9.1 targets the bundled engine `0.34.1`. Verify every target against
+the released `checksums.txt` before bundling. If a target lacks a reviewed
+checksum, stop packaging and update the pin through the existing review
+process. Do not use the older workflow default or downgrade a separately
+installed engine. Keep the existing updater signing key.
 
-- **New surface.** Notes window and tray item, quick-capture hotkey (off by default), weekly
-  Review tab, idea proposals in the Inbox, toast actions on reminders, per-window capabilities and
-  the `api_request` route guard. See [ARCHITECTURE.md](ARCHITECTURE.md),
-  [security.md](security.md) and [release-1.9.0.md](release-1.9.0.md).
+- **Search.** Check immediate filter changes during typing, clearing, keyboard
+  access to ranking details and links to the correct project. See the
+  [1.9.1 release notes](release-1.9.1.md).
 - **No new CI.** Windows, Linux and macOS packaging keep the existing manual `desktop.yml`; nothing
   here adds a schedule, matrix or paid runner.
 
@@ -177,10 +173,8 @@ OS code signing is separate from updater signing:
 ## Release checklist
 
 1. Merge the desktop change and confirm the normal CI is green.
-2. Add the reviewed `0.29.0` hashes from the engine release `checksums.txt` to
-   `scripts/engine-checksums.json` (not committed yet; `fetch-engine.mjs`
-   enforces the pin during packaging), and confirm `docs/release-<version>.md`
-   exists with a `## Summary` paragraph.
+2. Verify the reviewed `0.34.1` hashes in `scripts/engine-checksums.json` and
+   the `## Summary` paragraph in `docs/release-1.9.1.md`.
 3. Run `desktop.yml` with `signed=false` to verify unsigned packaging.
 4. Run with `signed=true` (no release) to verify updater artifacts if secrets
    are configured.
@@ -196,7 +190,7 @@ OS code signing is separate from updater signing:
 Windows example (derive the target triple with `rustc -vV` on other hosts):
 
 ```bash
-node scripts/fetch-engine.mjs --version 0.29.0 --target x86_64-pc-windows-msvc
+node scripts/fetch-engine.mjs --version 0.34.1 --target x86_64-pc-windows-msvc
 npm run tauri build -- --debug --bundles nsis \
   --config src-tauri/tauri.bundle.conf.json \
   --config src-tauri/tauri.unsigned.conf.json

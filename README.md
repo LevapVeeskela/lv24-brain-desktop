@@ -24,8 +24,8 @@ runner and background agent that you can inspect and control from one window.
 
 | Item | Value |
 |---|---|
-| Version | 1.9.0 (`package.json`, `src-tauri/Cargo.toml`; release commit, tag `v1.9.0` pending). 1.8.0 is the latest published release (GitHub Release 2026-11-27) |
-| Ship state | 1.9.0 (Notes widget) targets engine 0.29.0; packaging waits for the 0.29.0 checksum pin after the engine release. See [docs/release-1.9.0.md](docs/release-1.9.0.md) |
+| Version | 1.9.1 (`package.json` and `src-tauri/Cargo.toml`) |
+| Release target | Desktop 1.9.1 with engine 0.34.1. See [release notes](docs/release-1.9.1.md) and [packaging checks](docs/release.md). |
 | Visibility | Public |
 | Repo | <https://github.com/LevapVeeskela/lv24-brain-desktop> |
 | Prod | Desktop installers from GitHub Releases (owner-gated); no web deployment |
@@ -103,7 +103,7 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Shell deep dive (historical detail) | [docs/architecture-deep-dive.md](docs/architecture-deep-dive.md) |
 | Security model | [docs/security.md](docs/security.md) |
 | Packaging and release | [docs/release.md](docs/release.md) |
-| 1.9.0 release notes | [docs/release-1.9.0.md](docs/release-1.9.0.md) |
+| 1.9.1 release notes | [docs/release-1.9.1.md](docs/release-1.9.1.md) |
 | 1.8.0 release notes | [docs/release-1.8.0.md](docs/release-1.8.0.md) |
 | Windows crash dumps | [docs/operations.md](docs/operations.md) |
 | Design refresh and screenshots | [docs/design-refresh.md](docs/design-refresh.md) |
@@ -121,9 +121,17 @@ outside the `/v1/` allowlist; regenerate the typed client with
 `npm run api:generate` after any `localapi-v1` change and keep `npm run api:check`
 green; keep FSD imports pointing down; no inline `style` attributes (styles live
 in `global.css` and slice style files); do not bundle an engine older than the
-pin floor in `scripts/engine-checksums.json`; 1.9.0 requires engine >= 0.29.0.
+pin floor in `scripts/engine-checksums.json`. Target 0.34.1 for Desktop 1.9.1.
 
-## Known limitations (1.9.0)
+## Searching records
+
+Type at least two characters. Changing a filter searches the current text immediately.
+Press Escape in the field or choose **Clear** to discard pending results. A record
+title opens its detail page. The project link and state titles open the related
+project. **Explain ranking** shows the contributions the engine returned, including
+recency, importance and the pin boost.
+
+## Known limitations (1.9.1)
 
 - Local `cargo`/Vite runs resolve the engine from the environment; only packaged
   builds include the sidecar.
